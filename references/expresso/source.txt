@@ -1,0 +1,21 @@
+Expresso reference clips, default (neutral) reading style
+Licence: CC BY-NC 4.0 (non-commercial, credit required)
+Dataset: Expresso, Meta AI (https://speechbot.github.io/expresso/)
+Fetched from the Hugging Face copy ylacombe/expresso (config read, split train)
+through the dataset viewer API, one sentence at a time (not the full archive).
+Made by joining the sentences below: silence trimmed, 0.35 s pauses, 48 kHz mono.
+
+The ex0N_happy.wav clips beside these are earlier demo clips (happy style) of the
+same dataset and licence.
+
+ex02_default_long.wav (14.5 s):
+  ex02_default_00002: In Rome this evening, it's gonna be partly cloudy, with a high of forty nine and a low of twenty one.
+  ex02_default_00008: There will also be light freezing fog on Wednesday.
+  ex02_default_00011: I remember because I had one for a while.
+  ex02_default_00030: But we all have to look at ourselves.
+
+ex04_default_long.wav (14.0 s):
+  ex04_default_00010: There's nothing to worry about.
+  ex04_default_00012: The Flying Scotsman has Johnny Lee Miller in it and it's about a bobsledding team.
+  ex04_default_00015: Fennel is a bulb vegetable with a licorice, anise flavor to it.
+  ex04_default_00020: Full time employees with full benefits.

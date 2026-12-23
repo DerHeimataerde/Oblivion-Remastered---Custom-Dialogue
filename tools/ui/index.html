@@ -1,0 +1,1680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NPC Voice</title>
+<style>
+:root {
+  --bg: #f6f5f2; --panel: #ffffff; --ink: #1f1d1a; --muted: #6b675f; --line: #e2dfd8;
+  --accent: #2f6f5e; --accent-ink: #ffffff; --warn: #a8641a; --bad: #b3372e; --good: #2f7a3e;
+  --chip: #efece6; --code: #f1efe9; --focus: #2f6f5e55;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171614; --panel: #201f1c; --ink: #ecebe7; --muted: #a29d93; --line: #34322d;
+    --accent: #5fb39b; --accent-ink: #10201b; --warn: #e0a050; --bad: #ef7a6e; --good: #78c48a;
+    --chip: #2b2925; --code: #1b1a18; --focus: #5fb39b55;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 14px/1.45 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink);
+       display: grid; grid-template-rows: auto 1fr auto; }
+button, input, select, textarea { font: inherit; color: inherit; }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--panel);
+         border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0; letter-spacing: .02em; }
+#projectName { color: var(--muted); max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+               direction: rtl; text-align: left; }
+nav { display: flex; gap: 2px; margin-left: 8px; }
+nav button { border: 0; background: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; color: var(--muted); }
+nav button.on { background: var(--chip); color: var(--ink); font-weight: 600; }
+.spacer { flex: 1; }
+.pill { padding: 2px 10px; border-radius: 99px; background: var(--chip); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.pill.bad { color: var(--bad); } .pill.good { color: var(--good); } .pill.warn { color: var(--warn); }
+main { overflow: auto; padding: 20px; }
+section { display: none; max-width: 1180px; margin: 0 auto; }
+section.on { display: block; }
+h2 { font-size: 20px; margin: 4px 0 6px; }
+h3 { font-size: 15px; margin: 0 0 8px; }
+p.lead { color: var(--muted); margin: 0 0 18px; max-width: 80ch; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 14px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.btn { border: 1px solid var(--line); background: var(--panel); padding: 6px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.small { padding: 2px 8px; font-size: 12px; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.rec { color: var(--bad); }
+.btn.rec.on { background: var(--bad); color: #fff; border-color: var(--bad); }
+input[type=text], input[type=number], select { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+.ok { color: var(--good); } .badtxt { color: var(--bad); } .warntxt { color: var(--warn); } .muted { color: var(--muted); }
+.chip { display: inline-block; padding: 0 7px; border-radius: 99px; background: var(--chip); font-size: 12px; white-space: nowrap; }
+.chip.good { color: var(--good); } .chip.bad { color: var(--bad); } .chip.warn { color: var(--warn); }
+/* project form */
+.fields { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 10px 16px; align-items: start; }
+.fields label.name { padding-top: 6px; font-weight: 600; }
+.fields .help { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+.fields .ctl { display: flex; gap: 6px; }
+.fields .ctl input[type=text] { flex: 1; }
+details.card > summary { cursor: pointer; list-style: none; }
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary::before { content: "\25B8  "; color: var(--muted); }
+details.card[open] > summary::before { content: "\25BE  "; }
+details.card > summary h3 { display: inline; margin: 0; }
+details.card[open] > summary { margin-bottom: 10px; }
+.where { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 10px 16px; align-items: start; }
+.where .label { font-weight: 600; }
+.where .help { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+.field { display: contents; }
+.field.unused > * { opacity: .45; }
+.field .unused-note { color: var(--warn); font-size: 12.5px; margin-top: 3px; }
+.field .unused-note:empty { display: none; }
+.card .part + .part { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.card .part h4 { font-size: 13.5px; margin: 0 0 10px; }
+.multi { display: flex; flex-direction: column; gap: 6px; }
+.checks { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 5px; }
+.checks.types { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; }
+.checks.types .muted { font-size: 12.5px; }
+.dirty { color: var(--warn); }
+/* steps */
+.steps { counter-reset: step; }
+.step { display: grid; grid-template-columns: 34px 1fr auto; gap: 4px 14px; align-items: start; }
+.step .n { width: 28px; height: 28px; border-radius: 50%; background: var(--chip); display: grid; place-items: center; font-weight: 600; }
+.step .n.done { background: var(--good); color: var(--panel); }
+.step .n.fail { background: var(--bad); color: #fff; }
+.step .n.run { background: var(--warn, #d9a441); color: var(--panel); }
+.step .n.part { background: transparent; border: 2px solid var(--warn); color: var(--warn); }
+.step .found { grid-column: 2 / 4; font-size: 13px; color: var(--muted); }
+.step .found.incomplete, .step .found.stale { color: var(--warn); }
+.step .live { grid-column: 2 / 4; font: 12px/1.45 ui-monospace, Consolas, monospace; color: var(--ink);
+  white-space: pre-wrap; word-break: break-all; }
+.step.waiting { opacity: .75; }
+.pbar { height: 8px; background: var(--chip); border-radius: 99px; overflow: hidden; margin: 5px 0 4px; }
+.pbar > div { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .8s ease; }
+.pbar.busy > div { width: 28%; animation: pslide 1.6s ease-in-out infinite; transition: none; }
+@keyframes pslide { from { margin-left: -28%; } to { margin-left: 100%; } }
+.pbar.wait { background-image: linear-gradient(90deg, transparent, rgba(127,127,127,.35), transparent);
+  background-size: 35% 100%; background-repeat: no-repeat; animation: pshine 1.8s linear infinite; }
+@keyframes pshine { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+.live .pinfo { font-family: system-ui, "Segoe UI", sans-serif; font-size: 13px; }
+.live .quiet { color: var(--warn); }
+#linesTable tr.liverow td { padding-top: 0; border-top: 0; }
+#linesTable .live { font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+#linesTable .live .prow { display: flex; gap: 8px; align-items: center; font-family: system-ui, "Segoe UI", sans-serif; }
+#linesTable .live .pbar { flex: 1; }
+.voicebar .vlabel { min-width: 106px; }
+#targetNote.changed { color: var(--warn); }
+#modeBar label { display: flex; gap: 6px; align-items: center; }
+#modeNote { margin: -4px 0 10px 116px; font-size: 13px; }
+#modeNote div { margin: 2px 0; }
+.btn.x { padding-left: 6px; padding-right: 6px; margin-left: -3px; color: var(--muted); }
+.btn.x.armed { color: var(--bad); border-color: var(--bad); }
+.nowrap { display: inline-flex; white-space: nowrap; }
+label.radio { display: block; margin: 4px 0; cursor: pointer; }
+label.radio input { accent-color: var(--accent); }
+#linesTable tr.open td { border-bottom: 0; }
+#linesTable tr.samplesrow td { padding-top: 0; }
+.samples { border-left: 3px solid var(--accent); padding: 6px 10px; margin: 0 0 6px 4px; }
+.samples .srow { display: grid; grid-template-columns: minmax(230px, 1.2fr) minmax(160px, 1fr) auto; gap: 10px;
+  align-items: center; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+.samples .srow.chosen .sname b { color: var(--accent); }
+.samples .srow.under .sname { padding-left: 22px; }
+.samples .sname { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.samples .sname input { margin: 0; accent-color: var(--accent); }
+.samples .sstate { font-size: 13px; color: var(--muted); }
+.samples .sstate.warn { color: var(--warn); }
+.samples .snew { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding-top: 6px; }
+.samples .live { margin-top: 6px; }
+.btn.small.on { border-color: var(--accent); }
+#remakeBar { border: 1px solid var(--warn); border-radius: 8px; padding: 6px 10px; }
+.next-row { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 18px;
+  padding-top: 14px; border-top: 1px solid var(--line); }
+.said { margin-top: 3px; }
+.review { grid-column: 1 / 4; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.review .list { max-height: 460px; overflow: auto; margin-top: 8px; padding-right: 6px; }
+.review .rv-h { position: sticky; top: 0; background: var(--panel); font-weight: 600; padding: 8px 0 3px; }
+.review .rv { display: grid; grid-template-columns: 120px 1fr; gap: 0 10px; padding: 3px 0;
+  border-bottom: 1px dashed var(--line); }
+.review .rv .key { cursor: pointer; text-decoration: underline dotted; }
+.said .w { color: var(--ink); }
+.said input { width: 100%; margin: 3px 0; }
+.step .summary { grid-column: 2 / 4; font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted);
+                 white-space: pre-wrap; word-break: break-word; }
+/* lines */
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.toolbar input[type=text] { width: 260px; }
+#linesTable td.text { max-width: 420px; }
+#linesTable tr.missing td.key { box-shadow: inset 3px 0 var(--bad); }
+.actions { display: flex; gap: 4px; flex-wrap: wrap; }
+#dropHint { border: 2px dashed var(--line); border-radius: 10px; padding: 10px 14px; color: var(--muted); margin-bottom: 10px; }
+body.dragging #dropHint { border-color: var(--accent); color: var(--accent); }
+/* console */
+#console { background: var(--panel); border-top: 1px solid var(--line); }
+#consoleBar { display: flex; gap: 10px; align-items: center; padding: 6px 20px; cursor: pointer; }
+#log { margin: 0; padding: 8px 20px 12px; height: 230px; overflow: auto; background: var(--code); font: 12px/1.45 ui-monospace, Consolas, monospace;
+       white-space: pre-wrap; word-break: break-all; }
+#console.closed #log { display: none; }
+#log .e { color: var(--bad); } #log .w { color: var(--warn); } #log .d { color: var(--good); font-weight: 600; } #log .u { color: var(--muted); }
+/* dialog */
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); width: min(720px, 92vw); padding: 18px; }
+dialog::backdrop { background: #0006; }
+#pickList { height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; }
+#pickList div { padding: 4px 10px; cursor: pointer; }
+#pickList div:hover { background: var(--chip); }
+#pickList div.file { color: var(--muted); }
+#pickList div.sel { background: var(--chip); color: var(--ink); font-weight: 600; }
+.toast { position: fixed; right: 20px; top: 64px; background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px;
+         opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 60ch; z-index: 9; }
+.toast.on { opacity: .94; }
+ul.tight { margin: 6px 0; padding-left: 20px; }
+.notice { border: 1px solid var(--warn, #c80); border-radius: 8px; padding: 10px 12px; margin: 10px 0;
+          background: color-mix(in srgb, var(--warn, #c80) 10%, transparent); }
+.notice .row { margin-top: 8px; }
+#newProject .grid { display: grid; grid-template-columns: 11em 1fr; gap: 8px 12px; align-items: center; }
+#newProject .grid .help { grid-column: 2; margin-top: -4px; }
+#newPreview { margin-top: 12px; }
+#newPreview code { white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NPC Voice</h1>
+  <nav id="tabs">
+    <button data-tab="setup">Setup</button>
+    <button data-tab="project">Project</button>
+    <button data-tab="steps">Steps</button>
+    <button data-tab="lines">Lines</button>
+    <button data-tab="release">Release</button>
+  </nav>
+  <span class="spacer"></span>
+  <span id="projectName" title="">no project open</span>
+  <button class="btn" id="openBtn">Open…</button>
+  <button class="btn" id="newBtn">New…</button>
+  <span class="pill" id="gamePill">game: ?</span>
+  <span class="pill" id="jobPill">idle</span>
+</header>
+
+<main>
+<!-- ============================================================ setup -->
+<section id="setup">
+  <h2>Setup</h2>
+  <p class="lead">The programs the tool needs. Anything found is used as it is; <b>Install missing tools</b>
+  downloads the rest from each program's own releases, into the folder you choose, the way you choose.
+  The tool itself is portable: its downloads and caches stay in its own <code>cache</code> folder.</p>
+  <div class="card">
+    <table id="toolsTable"><thead><tr><th>Needed</th><th>Status</th><th>Where</th></tr></thead><tbody></tbody></table>
+    <div id="installChoice" style="margin-top:12px">
+      <div class="muted" style="margin-bottom:6px">How to install what's missing (CosyVoice too):</div>
+      <label class="radio"><input type="radio" name="installMode" value="portable"> <b>Portable</b>: everything in
+        that folder and nothing anywhere else on this PC (UAssetGUI keeps its mappings beside it; CosyVoice gets its
+        own Python there). Move or delete the folder and it's gone.</label>
+      <label class="radio"><input type="radio" name="installMode" value="installed"> <b>Installed</b>: the programs in
+        that folder, and their folders added to your PATH so other tools find them; UAssetGUI keeps its mappings in
+        <code>%LOCALAPPDATA%\UAssetGUI</code>; numpy goes into your Python; CosyVoice uses your Python 3.10/3.11.</label>
+      <div class="row" style="margin-top:6px"><span class="vlabel">Install into</span>
+        <input type="text" id="installDir" placeholder="choose portable or installed first" style="flex:1">
+        <button class="btn small" id="installBrowse">Browse</button></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary" id="setupBtn">Install missing tools</button>
+      <button class="btn" id="recheckBtn">Check again</button>
+      <span class="muted" id="setupNote"></span>
+    </div>
+  </div>
+  <div class="card">
+    <h3>CosyVoice 3 (optional)</h3>
+    <p class="muted" style="margin-top:0">Only needed to <b>generate</b> the voice instead of recording it: converting stock
+    recordings or your takes to a target voice, or speaking the NPC's own lines with emotion and converting them. About 12 GB
+    to download (the program, its Python packages and the model). An NVIDIA graphics card makes it about 5–10 s a
+    line; without one it runs, slowly.</p>
+    <div class="row"><span id="cosyStatus" class="chip">…</span>
+      <button class="btn" id="cosyBtn">Install CosyVoice</button></div>
+    <div id="cosyNotice"></div>
+  </div>
+  <div class="next-row"><span class="muted">Once the tools are found: set up your NPC.</span>
+    <button class="btn primary" data-next="project">Next: Project →</button></div>
+</section>
+
+<!-- ============================================================ project -->
+<section id="project">
+  <div class="row" style="justify-content:space-between">
+    <div><h2>Project</h2>
+    <p class="lead">Every setting of your NPC voice. Paths inside the project's folder are saved relative to it.</p></div>
+    <div class="row"><span id="dirtyNote" class="dirty"></span><button class="btn primary" id="saveBtn">Save</button></div>
+  </div>
+  <div id="noProject" class="card">
+    <h3>No project open</h3>
+    <p class="muted" style="margin-top:0">A project file holds every setting for one NPC. Open one, or make a new one
+    in a folder of its own.</p>
+    <div class="row"><button class="btn primary" id="openBtn2">Open a project…</button>
+      <button class="btn" id="newBtn2">New project…</button></div>
+    <div id="recentList" style="margin-top:14px"></div>
+  </div>
+  <div id="newProject" class="card" style="display:none">
+    <h3>New project</h3>
+    <p class="muted" style="margin-top:0">A project holds every setting for one NPC's voice. Keep it in a working folder
+    of its own: the project file, the plan, your recordings, the work folder and the built mod go there. Not the NPC
+    mod's folder: the NPC's <code>.esp</code> is chosen afterwards, in <code>npc_plugin</code>.</p>
+    <div class="grid">
+      <label for="newName">NPC name</label><input type="text" id="newName" placeholder="e.g. Stella Castenier">
+      <div class="help muted">Only names what you build (below). It need not match the game or the NPC's plugin.</div>
+      <label for="newFolder">Folder</label>
+      <div class="row" style="margin:0"><input type="text" id="newFolder" style="flex:1"
+        placeholder="e.g. D:\VoiceProjects\Stella Castenier"><button class="btn" id="newBrowse">Browse…</button></div>
+      <div class="help muted">A folder that doesn't exist yet is made.</div>
+      <label for="newFile">Project file</label><input type="text" id="newFile" placeholder="stella-castenier.json">
+    </div>
+    <div id="newPreview" class="muted"></div>
+    <div id="newNotice"></div>
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="newCreate">Create the project</button>
+      <button class="btn" id="newCancel">Cancel</button></div>
+  </div>
+  <div id="form"></div>
+  <div class="next-row"><span class="muted">Saves the project, then plan the lines.</span>
+    <button class="btn primary" data-next="steps">Save and next: Steps →</button></div>
+</section>
+
+<!-- ============================================================ steps -->
+<section id="steps">
+  <h2>Steps</h2>
+  <p class="lead">Steps 2 to 8 of the guide (docs\GUIDE.md), in order (step 1 is the Project page). Run them one by one, or
+  all after the plan at once. Each card keeps its last result; while a step runs, its card shows the line it is on.
+  The full log is at the bottom (<b>show</b>), and in the work folder's <code>logs</code>.</p>
+  <div class="row" style="margin-bottom:6px">
+    <button class="btn primary" id="resumeBtn" style="display:none"></button>
+    <button class="btn primary" id="runRestBtn">Run every step after the plan</button>
+    <button class="btn" id="stopBtn">Stop</button>
+  </div>
+  <p class="muted" id="runRestNote" style="margin:0 0 12px"></p>
+  <div id="stepsNotice"></div>
+  <div class="steps" id="stepList"></div>
+  <div class="next-row"><span class="muted">Listen to the lines, record or upload yours, check the words each is said with.</span>
+    <button class="btn primary" data-next="lines">Next: Lines →</button></div>
+</section>
+
+<!-- ============================================================ lines -->
+<section id="lines">
+  <h2>Lines</h2>
+  <p class="lead">Every line of the plan. A line's <b>samples</b> button lists what it can be made from:
+  make one (the stock voice, the target voice or the audition voice says the line), record or upload one,
+  then <b>convert</b> it into the target voice or <b>use it as is</b>. A line with no sample picked gets the
+  <b>project default</b>: what <b>Made by</b> says for its kind (the Audio column says what that is). Files dropped on the page go to your first recordings folder as
+  <code>&lt;key&gt;.&lt;ext&gt;</code> (an earlier file of the line is kept aside in <code>_replaced</code>).</p>
+  <div id="dropHint">Drop audio files named <code>&lt;key&gt;.&lt;ext&gt;</code> (e.g. <code>000876_1.wav</code>) anywhere
+  on this page to add them all at once.</div>
+  <div class="toolbar voicebar" id="targetBar">
+    <span class="vlabel"><b>Target voice</b></span>
+    <input type="text" id="targetVoice" placeholder="a voice clip: the voice the lines are made in (the project's convert_to)" style="flex:1">
+    <button class="btn small" id="targetBrowse">Browse</button>
+    <button class="btn small" id="targetPlay" title="listen to the saved target voice clip">▶</button>
+    <button class="btn small primary" id="targetSave" disabled title="save it to the project as convert_to">Save</button>
+    <span class="muted" id="targetNote"></span>
+  </div>
+  <div class="toolbar voicebar" id="modeBar">
+    <span class="vlabel"><b>Made by</b></span>
+    <label id="modeCopyBox">Copies <select id="modeCopy" title="copies_audio: how the copied stock lines get their audio">
+      <option value="convert">convert: the game's recording → target voice</option>
+      <option value="speak">speak: stock voice says the words → target voice</option>
+      <option value="record">record: your recordings, as they are</option></select></label>
+    <label id="modeOwnBox">Own lines <select id="modeOwn" title="own_audio: how the NPC's new lines get their audio">
+      <option value="speak">speak: stock voice says the words → target voice</option>
+      <option value="convert">convert: your own take → target voice</option>
+      <option value="record">record: your recordings, as they are</option></select></label>
+  </div>
+  <div class="toolbar voicebar" id="recBar">
+    <span class="vlabel"><b>Recordings</b></span>
+    <select id="modeRec" title="recordings: what a line set to convert or speak does with a recording of its own (your recordings folder)">
+      <option value="ignore">don't use them: generate the line (a recording is only a sample to pick)</option>
+      <option value="as_is">use as is</option>
+      <option value="convert">convert into the target voice</option></select>
+    <span class="muted" id="recNote"></span>
+  </div>
+  <div class="muted" id="modeNote"></div>
+  <div id="remakeBar" class="toolbar" style="display:none"></div>
+  <div class="toolbar voicebar" id="auditionBar">
+    <span class="vlabel"><b>Audition voice</b></span>
+    <input type="text" id="auditionVoice" placeholder="a voice clip to try" style="flex:1">
+    <button class="btn small" id="auditionBrowse">Browse</button>
+    <button class="btn small" id="auditionPlay" title="listen to the audition voice clip">▶</button>
+    <button class="btn small" id="auditionToTarget" title="make this the target voice (saved to the project)">Use as target</button>
+    <span class="muted">a voice to try: a line's samples → audition voice speaks it in this voice.</span>
+  </div>
+  <div class="toolbar">
+    <input type="text" id="search" placeholder="Search text, key or topic">
+    <select id="fKind"><option value="">copies and own lines</option><option value="copy">copies</option><option value="own">own lines</option></select>
+    <select id="fStatus">
+      <option value="">all</option><option value="missing">no audio</option><option value="recorded">recorded</option>
+      <option value="generated">converted</option><option value="other_voice">made in another voice</option>
+      <option value="needs_convert">needs converting</option><option value="chosen">sample chosen</option><option value="warn">length warning</option>
+      <option value="failed">generation failed</option>
+    </select>
+    <button class="btn" id="reloadLines">Reload</button>
+    <label class="nowrap" title="▶ line and the samples' ▶ play at the loudness the build gives the line (its stock recording's); the build does this anyway, whatever you hear here"><input type="checkbox" id="normPlay"> ▶ at the build's loudness</label>
+    <span class="spacer"></span>
+    <span id="lineCounts" class="muted"></span>
+  </div>
+  <div class="card" style="padding:0; overflow:auto; max-height: calc(100vh - 380px)">
+    <table id="linesTable"><thead><tr><th>Key</th><th>Line</th><th>Stock s</th><th>Yours s</th><th>Audio</th><th>Mouth</th><th></th></tr></thead>
+    <tbody></tbody></table>
+  </div>
+  <div class="row" style="margin-top:8px"><button class="btn" id="moreLines">Show more</button></div>
+  <div class="next-row"><span class="muted">Once every line has audio: Check, Mouth movement and Build on the Steps page.</span>
+    <button class="btn" data-next="steps">← Steps</button>
+    <button class="btn primary" data-next="release">Next: Install and release →</button></div>
+</section>
+
+<!-- ============================================================ release -->
+<section id="release">
+  <h2>Install and release</h2>
+  <div class="card">
+    <h3>Try it in game</h3>
+    <ul class="tight">
+      <li>Close the game before you replace the plugin or paks: swapping them while it runs freezes it.</li>
+      <li>Install the mod folder in MO2 (copy it into MO2's <code>mods</code> and refresh), and tick its plugin, if it
+        has one. With own lines, give it a higher priority than the NPC's mod.</li>
+      <li>With <code>copies_plugin</code> <code>npc</code> there is no plugin to tick: your copy of the NPC's plugin
+        replaces theirs, so your mod must be below the NPC's mod in MO2's left pane.</li>
+      <li>To update an installed build, copy the new files over the old ones. Don't move or delete the plugin while MO2
+        runs: MO2 drops a plugin that disappears and adds it back unticked.</li>
+      <li>Talk to your NPC: greet them, persuade, barter, ask for rumors, their own topics, goodbye, and fight beside
+        them. Other NPCs of the same race and sex keep the stock voice.</li>
+    </ul>
+    <div id="mo2Box" hidden>
+      <div class="row"><button class="btn primary" id="mo2Btn">Install in MO2's mods</button>
+        <span id="mo2Note" class="muted"></span></div>
+      <div id="mo2Ask"></div>
+    </div>
+    <div class="row"><button class="btn" data-folder="mod_dir">Open the mod folder</button>
+      <button class="btn" data-folder="project">Open the project folder</button>
+      <button class="btn" data-folder="work_dir">Open the work folder</button></div>
+  </div>
+  <div class="card">
+    <h3>Release</h3>
+    <ul class="tight">
+      <li>Players need <a href="https://www.nexusmods.com/oblivionremastered/mods/32" target="_blank" rel="noopener">UE4SS for Oblivion Remastered</a>,
+        <a href="https://www.nexusmods.com/oblivionremastered/mods/1272" target="_blank" rel="noopener">UE4SS TesSyncMapInjector</a> and the NPC's mod.</li>
+      <li>A voice for someone else's NPC is a patch of their mod: ask its author. Only use a voice you have the rights to.</li>
+      <li>Keep the project file, the plan and the recordings: later versions must be built from the same plan.</li>
+    </ul>
+    <div class="row"><button class="btn primary" id="zipBtn">Make the zip</button><span id="zipNote" class="muted"></span></div>
+  </div>
+</section>
+</main>
+
+<div id="console" class="closed">
+  <div id="consoleBar"><b>Log</b><span id="consoleTitle" class="muted">nothing run yet</span><span class="spacer"></span>
+    <span class="muted" id="consoleToggle">show</span></div>
+  <pre id="log"></pre>
+</div>
+
+<dialog id="picker">
+  <h3 id="pickTitle">Choose</h3>
+  <p id="pickHelp" class="muted" style="margin-top:0; display:none"></p>
+  <div class="row"><button class="btn small" id="pickUp">Up</button><input type="text" id="pickPath" style="flex:1"></div>
+  <div id="pickList"></div>
+  <div class="row" style="justify-content:flex-end; margin-top:10px">
+    <button class="btn" id="pickCancel">Cancel</button><button class="btn primary" id="pickOk">Choose</button></div>
+</dialog>
+<div class="toast" id="toast"></div>
+<audio id="player"></audio>
+
+<script>
+"use strict";
+const KEY = new URLSearchParams(location.hash.slice(1)).get("key") || "";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let STATUS = null, SCHEMA = null, SETTINGS = null, SAVED = "", PROJECT = null, LINES = [], SHOWN = 200, LOGNEXT = 0, POLLING = false;
+let WHERE = [], NPCS = {plugin: null, list: [], error: ""}, TOPICS = {project: null, types: {}, problem: ""};
+const OPEN_GROUPS = new Set();
+
+async function api(path, body, raw) {
+  const opts = {headers: {"X-Token": KEY}};
+  if (body !== undefined) {
+    opts.method = "POST";
+    if (raw) { opts.body = body; } else { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
+  }
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({error: r.statusText}));
+  if (!r.ok) { const e = new Error(data.error || r.statusText); e.status = r.status; throw e; }
+  return data;
+}
+function toast(msg, ms = 3200) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), ms); }
+function fail(e) { toast(e.message || String(e), 6000); }
+
+// A question shown in the page (no browser pop-up): resolves true for the first button, false for the other.
+function ask(box, message, yes, no = "Cancel") {
+  return new Promise(resolve => {
+    const el = typeof box === "string" ? $(box) : box;
+    el.innerHTML = `<div class="notice"><div>${esc(message)}</div><div class="row">
+      <button class="btn primary" data-a="1">${esc(yes)}</button><button class="btn" data-a="0">${esc(no)}</button></div></div>`;
+    $$("[data-a]", el).forEach(b => b.onclick = () => { el.innerHTML = ""; resolve(b.dataset.a === "1"); });
+  });
+}
+
+// ---------------------------------------------------------------- tabs
+function showTab(name) {
+  $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  $$("main section").forEach(s => s.classList.toggle("on", s.id === name));
+  localStorage.setItem("npcvoice.tab", name);
+  if (name === "lines") loadLines();
+  if (name === "release") loadMo2();
+}
+$$("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+$$("[data-next]").forEach(b => b.onclick = async () => {
+  if (b.closest("#project") && SETTINGS && markDirty()) { try { await save(); } catch (e) { return fail(e); } }
+  showTab(b.dataset.next); $("main").scrollTop = 0;
+});
+
+// ---------------------------------------------------------------- status
+async function refreshStatus() {
+  try { STATUS = await api("/api/status"); } catch (e) { $("#jobPill").textContent = "server gone"; $("#jobPill").className = "pill bad"; return; }
+  const g = $("#gamePill");
+  g.textContent = STATUS.game_running ? "game running" : "game closed";
+  g.className = "pill " + (STATUS.game_running ? "warn" : "good");
+  renderTools();
+  renderSteps();
+  renderRecent();
+  if (STATUS.job && STATUS.job.running && !POLLING) pollJob();
+  if (!STATUS.job || !STATUS.job.running) { $("#jobPill").textContent = "idle"; $("#jobPill").className = "pill"; }
+  if (STATUS.project && STATUS.project !== PROJECT) await loadProject();
+}
+
+function renderRecent() {
+  const box = $("#recentList");
+  const recent = (STATUS && STATUS.recent) || [];
+  box.innerHTML = recent.length ? '<div class="muted" style="margin-bottom:6px">Recent</div>' +
+    recent.map(p => `<div><button class="btn small" data-recent="${esc(p)}">Open</button> <code>${esc(p)}</code></div>`).join("") : "";
+  $$("[data-recent]", box).forEach(b => b.onclick = () => openProject(b.dataset.recent));
+}
+
+async function openProject(path, create, name) {
+  try {
+    await api("/api/open", create ? {path, create: true, name} : {path});
+    await loadProject(); await refreshStatus(); showTab("project");
+    toast(create ? "project made: fill in the NPC section" : "opened");
+  } catch (e) { fail(e); }
+}
+
+function renderTools() {
+  const t = STATUS.tools, rows = [];
+  const names = {ffmpeg: "ffmpeg", vgmstream: "vgmstream", repak: "repak", retoc: "retoc", uassetgui: "UAssetGUI"};
+  for (const [k, label] of Object.entries(names)) {
+    const p = t.programs[k];
+    rows.push([label, p.path ? '<span class="ok">found</span>' : '<span class="badtxt">missing</span>',
+      p.path ? `<code>${esc(p.path)}</code> <span class="muted">(${esc(p.where)})</span>` : "Install missing tools gets it"]);
+  }
+  rows.push(["UAssetGUI mappings", t.mappings.ok ? '<span class="ok">found</span>' : '<span class="badtxt">missing</span>',
+    t.mappings.ok ? `<code>${esc(t.mappings.path)}</code>` : esc(STATUS.mappings_help) + `<br><code>${esc(t.mappings.path)}</code>`]);
+  rows.push([".NET 8 desktop runtime", t.dotnet8 ? '<span class="ok">found</span>' : '<span class="badtxt">missing</span>',
+    t.dotnet8 ? "for UAssetGUI" : 'UAssetGUI needs it: <a href="https://dotnet.microsoft.com/download/dotnet/8.0" target="_blank" rel="noopener">download the .NET Desktop Runtime 8 (x64)</a>']);
+  rows.push(["numpy (mouth movement)", t.numpy ? '<span class="ok">found</span>' : '<span class="badtxt">missing</span>',
+    t.numpy ? `for <code>${esc(t.python)}</code>` : "Install missing tools gets it"]);
+  rows.push(["The game", t.game_dir.path ? '<span class="ok">found</span>' : '<span class="badtxt">not found</span>',
+    t.game_dir.path ? `<code>${esc(t.game_dir.path)}</code> <span class="muted">(${esc(t.game_dir.where)})</span>` : "Set game_dir on the Project page"]);
+  $("#toolsTable tbody").innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("");
+  const c = t.cosyvoice;
+  $("#cosyStatus").textContent = c.ok ? "installed: " + c.root : "not installed" + (c.problem && c.problem !== "not installed" ? " (" + c.problem + ")" : "");
+  $("#cosyStatus").className = "chip " + (c.ok ? "good" : "");
+  $("#cosyBtn").textContent = c.ok ? "Installed" : (c.root ? "Finish installing CosyVoice" : "Install CosyVoice");
+  $("#cosyBtn").disabled = c.ok;
+  const missing = Object.values(t.programs).filter(p => !p.path).length + (t.numpy ? 0 : 1);
+  $("#setupNote").textContent = missing ? `${missing} to install` : "everything the tool needs is here";
+}
+
+// Where and how to install: asked here; setup never guesses (it installs nothing without both).
+function installChoice() {
+  const mode = ($('input[name="installMode"]:checked') || {}).value, dir = $("#installDir").value.trim();
+  if (!mode || !dir) { toast("choose portable or installed, and the folder, first"); $("#installChoice").scrollIntoView({block: "center"}); return null; }
+  return {install_mode: mode, install_dir: dir};
+}
+$$('input[name="installMode"]').forEach(r => r.onchange = () => {
+  const input = $("#installDir"), defaults = (STATUS && STATUS.install_defaults) || {};
+  if (!input.dataset.edited) input.value = defaults[r.value] || "";
+});
+$("#installDir").oninput = e => { e.target.dataset.edited = "1"; };
+$("#installBrowse").onclick = async () => {
+  const input = $("#installDir");
+  const picked = await pick("dir", input.value || ((STATUS && STATUS.install_defaults) || {}).portable || "", "Choose where to install the tools", "A folder of their own is best.");
+  if (picked) { input.value = picked; input.dataset.edited = "1"; }
+};
+$("#setupBtn").onclick = () => { const c = installChoice(); if (c) run(["setup"], c); };
+$("#recheckBtn").onclick = () => refreshStatus().then(() => toast("checked"));
+$("#cosyBtn").onclick = async () => {
+  if (await ask("#cosyNotice", "This downloads CosyVoice 3, its Python packages and the model: about 12 GB. It can " +
+                "take an hour; you can keep using the page.", "Download and install")) {
+    const c = installChoice();
+    if (c) run(["setup-cosyvoice"], c);
+  }
+};
+
+// ---------------------------------------------------------------- project
+async function loadProject() {
+  try {
+    const p = await api("/api/project");
+    PROJECT = p.path; SETTINGS = p.settings; SAVED = JSON.stringify(SETTINGS); WHERE = p.where || [];
+    $("#projectName").textContent = PROJECT; $("#projectName").title = PROJECT;
+    renderForm(); LINES = []; if ($("#lines").classList.contains("on")) loadLines();
+  } catch (e) { PROJECT = null; }
+}
+
+function projectDir() { return PROJECT ? PROJECT.replace(/[\\/][^\\/]*$/, "") : ""; }
+function relative(path) {
+  const base = projectDir();
+  if (!base || !path) return path;
+  const a = path.replace(/\//g, "\\"), b = base.replace(/\//g, "\\") + "\\";
+  return a.toLowerCase().startsWith(b.toLowerCase()) ? a.slice(b.length).replace(/\\/g, "/") || "." : path.replace(/\\/g, "/");
+}
+
+function detected(name) {
+  if (!STATUS) return "";
+  const t = STATUS.tools;
+  if (t.programs[name]) return t.programs[name].path || "not found: install it on the Setup page";
+  if (name === "game_dir") return t.game_dir.path || "";
+  if (name === "cosyvoice_root") return t.cosyvoice.root || "";
+  if (name === "model_dir") return t.cosyvoice.model || "";
+  return "";
+}
+
+function renderForm() {
+  $("#noProject").style.display = PROJECT || $("#newProject").style.display === "" ? "none" : "";
+  const form = $("#form");
+  if (!PROJECT || !SCHEMA) { form.innerHTML = ""; return; }
+  // groups of one box ("Audio: ...") go in one card, a part each
+  const cards = [];
+  for (const g of SCHEMA.groups) {
+    const last = cards[cards.length - 1];
+    if (g.box && last && last.box === g.box) last.groups.push(g); else cards.push({box: g.box, groups: [g]});
+  }
+  const html = cards.map(c => c.box ? boxCard(c) : groupCard(c.groups[0]));
+  html.splice(cards.findIndex(c => c.groups[0].title === "The NPC") + 1, 0, whereCard());
+  form.innerHTML = html.join("");
+  $$("details[data-group]", form).forEach(d => d.addEventListener("toggle", () =>
+    d.open ? OPEN_GROUPS.add(d.dataset.group) : OPEN_GROUPS.delete(d.dataset.group)));
+  $$("[data-folder]", form).forEach(b => b.onclick = () => api("/api/folder", {which: b.dataset.folder}).catch(fail));
+  $$("[data-field]", form).forEach(el => el.addEventListener("input", () => readForm()));
+  $$("[data-field]", form).forEach(el => el.addEventListener("change", () => readForm()));
+  $$("[data-browse]", form).forEach(b => b.onclick = () => browseInto(b));
+  $$("[data-add]", form).forEach(b => b.onclick = () => { const v = SETTINGS[b.dataset.add]; SETTINGS[b.dataset.add] = (Array.isArray(v) ? v : v ? [v] : []).concat([""]); renderForm(); markDirty(); });
+  $$("[data-remove]", form).forEach(b => b.onclick = () => { const [n, i] = b.dataset.remove.split(":"); const v = [].concat(SETTINGS[n] || []); v.splice(+i, 1); SETTINGS[n] = v; renderForm(); markDirty(); });
+  markDirty();
+  applyUnused();
+  loadNpcs();
+  loadTopics();
+}
+
+// A group's fields. A field the other settings make unused is greyed out and says why (applyUnused).
+function fieldsHtml(g) {
+  return `<div class="fields">${g.fields.map(f => `<div class="field" data-row="${f.name}"><label class="name" for="f_${f.name}">${esc(f.name)}</label><div>${control(f)}<div class="unused-note"></div><div class="help"${f.kind === "npc" ? ' id="npcInfo"' : ""}>${esc(f.help)}</div></div></div>`).join("")}</div>`;
+}
+function boxCard(c) {
+  return `<div class="card"><h3>${esc(c.box)}</h3>${c.groups.map(g => `<div class="part"><h4>${esc(g.part)}</h4>${fieldsHtml(g)}</div>`).join("")}</div>`;
+}
+// A group of fields; the Advanced ones start closed (and stay as the user left them).
+function groupCard(g) {
+  const body = fieldsHtml(g);
+  return g.advanced
+    ? `<details class="card" data-group="${esc(g.title)}"${OPEN_GROUPS.has(g.title) ? " open" : ""}><summary><h3>${esc(g.title)}</h3></summary>${body}</details>`
+    : `<div class="card"><h3>${esc(g.title)}</h3>${body}</div>`;
+}
+
+// The plan, the folders and the masters: the tool's, not settings (read only).
+function whereCard() {
+  if (!WHERE.length) return "";
+  const rows = WHERE.map(r => `<div class="field" data-row="where:${esc(r.name)}"><div class="label">${esc(r.label)}</div><div>${
+    r.values.length ? r.values.map(v => `<code>${esc(relative(v))}</code>`).join("<br>") : '<span class="muted">not yet</span>'}${
+    r.set ? ' <span class="chip" title="This project file names it; edit the file to change it">set in the project file</span>' : ""}${
+    r.folder && r.values.length ? ` <button class="btn small" data-folder="${esc(r.name)}">Open</button>` : ""}<div class="unused-note"></div><div class="help">${esc(r.note)}</div></div></div>`).join("");
+  return `<div class="card"><h3>Where things go</h3><p class="muted" style="margin:0 0 10px">Nothing to fill in: the tool
+    keeps these in the project's folder and works out the masters from npc_plugin (updated when you save).</p>
+    <div class="where">${rows}</div></div>`;
+}
+
+// npc_plugin's NPCs, for the npc field's list.
+function npcLabel(n) {
+  const own = n.defined_in.toLowerCase() === (NPCS.plugin || "").replace(/^.*[\\/]/, "").toLowerCase();
+  return `${n.name || "(no name)"} · ${n.female ? "female" : "male"} · ${n.local}${own ? "" : " · changes " + n.defined_in + "'s NPC"}`;
+}
+function npcOptions() { return NPCS.list.map(n => `<option value="${esc(n.editor_id)}">${esc(npcLabel(n))}</option>`).join(""); }
+function findNpc(text) {
+  const t = (text || "").trim().toLowerCase();
+  if (!t) return null;
+  return NPCS.list.find(n => n.editor_id.toLowerCase() === t) ||
+    (/^[0-9a-f]{1,8}$/.test(t) ? NPCS.list.find(n => parseInt(n.local, 16) === (parseInt(t, 16) & 0xFFFFFF)) : null) || null;
+}
+function showNpc() {
+  const info = $("#npcInfo"), input = $("#f_npc");
+  if (!info || !input) return;
+  const help = SCHEMA.groups.flatMap(g => g.fields).find(f => f.name === "npc").help;
+  input.placeholder = !NPCS.plugin ? "choose npc_plugin first" : NPCS.error ? "" : NPCS.list.length ? "type to search the plugin's NPCs" : "loading the plugin's NPCs…";
+  let line = "";
+  if (NPCS.error) line = `<span class="badtxt">${esc(NPCS.error)}</span>`;
+  else if (input.value.trim() && NPCS.list.length) {
+    const n = findNpc(input.value);
+    line = n ? `<span class="ok">${esc(n.name || n.editor_id)}</span> (${esc(n.editor_id)}, ${esc(n.local)}, from ${esc(n.defined_in)})`
+             : `<span class="badtxt">not one of ${esc(NPCS.plugin.replace(/^.*[\\/]/, ""))}'s NPCs</span>`;
+  }
+  info.innerHTML = esc(help) + (line ? "<br>" + line : "");
+}
+async function loadNpcs() {
+  const plugin = (SETTINGS && SETTINGS.npc_plugin) || "";
+  if (plugin === NPCS.plugin) return showNpc();
+  NPCS = {plugin, list: [], error: ""};
+  showNpc();
+  if (plugin) {
+    let list = [], error = "";
+    try { list = (await api("/api/npcs?plugin=" + encodeURIComponent(plugin))).npcs; } catch (e) { error = e.message; }
+    if (NPCS.plugin !== plugin) return;  // npc_plugin changed meanwhile
+    NPCS.list = list; NPCS.error = error;
+    if (!error && !list.length) NPCS.error = "this plugin has no NPCs";
+  }
+  const dl = $("#npcList"); if (dl) dl.innerHTML = npcOptions();
+  showNpc();
+}
+
+function control(f) {
+  const v = SETTINGS[f.name];
+  const id = `f_${f.name}`;
+  const place = WHERE.find(r => r.name === f.name && !r.set && r.values.length);
+  const ph = esc(detected(f.name) || (place ? "default: " + relative(place.values[0]) : "") ||
+                 (f.default != null && !Array.isArray(f.default) ? "default: " + f.default : ""));
+  switch (f.kind) {
+    case "npc": return `<div class="ctl"><input type="text" id="${id}" data-field="${f.name}" value="${esc(v ?? "")}" list="npcList" autocomplete="off"></div><datalist id="npcList">${npcOptions()}</datalist>`;
+    case "bool": return `<div class="checks"><label><input type="checkbox" id="${id}" data-field="${f.name}" ${v ? "checked" : ""}> yes</label></div>`;
+    case "choice": return `<select id="${id}" data-field="${f.name}">${f.choices.map(c => `<option ${String(v ?? f.default) === String(c) ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
+    case "choices": return `<div class="checks types" id="${id}">${SCHEMA.dial_types.map(c => `<label><input type="checkbox" data-field="${f.name}" value="${esc(c)}" ${(v || []).includes(c) ? "checked" : ""}> ${esc(c)}</label><span class="muted">${esc((SCHEMA.dial_type_help || {})[c] || "")}</span>`).join("")}</div>`;
+    case "dirs": {
+      const list = Array.isArray(v) ? v : v ? [v] : [""];
+      return `<div class="multi">${list.map((x, i) => `<div class="ctl"><input type="text" data-field="${f.name}" data-index="${i}" value="${esc(x)}" placeholder="${ph}">
+        <button class="btn small" data-browse="${f.name}" data-kind="dir" data-index="${i}">Browse</button>
+        <button class="btn small" data-remove="${f.name}:${i}" title="remove">✕</button></div>`).join("")}
+        <div><button class="btn small" data-add="${f.name}">Add a folder</button></div></div>`;
+    }
+    case "path": case "dir":
+      return `<div class="ctl"><input type="text" id="${id}" data-field="${f.name}" value="${esc(v ?? "")}" placeholder="${ph}">
+        <button class="btn small" data-browse="${f.name}" data-kind="${f.kind === "dir" ? "dir" : "file"}">Browse</button></div>`;
+    case "list": case "ints":
+      return `<div class="ctl"><input type="text" id="${id}" data-field="${f.name}" value="${esc((v || []).join(" "))}" placeholder="words separated by spaces"></div>`;
+    case "int": return `<input type="number" id="${id}" data-field="${f.name}" value="${esc(v ?? "")}" placeholder="${ph}" style="width:110px">`;
+    default: return `<div class="ctl"><input type="text" id="${id}" data-field="${f.name}" value="${esc(v ?? "")}" placeholder="${ph}"></div>`;
+  }
+}
+
+function readForm() {
+  const kinds = {}; SCHEMA.groups.forEach(g => g.fields.forEach(f => kinds[f.name] = f.kind));
+  const lists = {};
+  for (const el of $$("[data-field]", $("#form"))) {
+    const n = el.dataset.field, k = kinds[n];
+    if (k === "bool") SETTINGS[n] = el.checked;
+    else if (k === "choices") { (lists[n] ||= []); if (el.checked) lists[n].push(el.value); }
+    else if (k === "dirs") { (lists[n] ||= []); if (el.value.trim()) lists[n].push(el.value.trim()); }
+    else if (k === "list") SETTINGS[n] = el.value.split(/[\s,]+/).filter(Boolean);
+    else if (k === "ints") SETTINGS[n] = el.value.split(/[\s,]+/).filter(Boolean).map(Number).filter(x => !isNaN(x));
+    else if (k === "int") SETTINGS[n] = el.value === "" ? "" : Number(el.value);
+    else SETTINGS[n] = el.value.trim();
+  }
+  for (const [n, v] of Object.entries(lists)) SETTINGS[n] = (kinds[n] === "dirs" && v.length === 1) ? v[0] : v;
+  markDirty();
+  applyUnused();
+  loadNpcs();
+}
+
+// Settings the others make unused (the server's UNUSED rules): greyed out, with the reason; values kept.
+// and settings they fix to one value (the server's FIXED rules): set, locked, with the reason.
+function settingValue(k) {
+  if (k === "npc_plugin_file") return (SETTINGS.npc_plugin || "").replace(/^.*[\\/]/, "").toLowerCase();
+  const v = SETTINGS[k]; return v !== undefined && v !== null && v !== "" ? v : SCHEMA.defaults[k];
+}
+function holds(cond) { return Object.entries(cond).every(([k, allowed]) => allowed.includes(settingValue(k))); }
+function unusedReason(name) {
+  for (const [cond, reason] of (SCHEMA.unused[name] || [])) if (holds(cond)) return reason;
+  return "";
+}
+function fixedRule(name) {
+  for (const [cond, value, reason] of (SCHEMA.fixed[name] || [])) if (holds(cond)) return {value, reason};
+  return null;
+}
+// The topics setting against the ticked types (as npc_voice's topics_report; plan logs PLAN_TOPICS).
+function topicsReport() {
+  const ticked = new Set(SETTINGS.dial_types || []), out = {extra: [], covered: [], unknown: []};
+  for (const t of SETTINGS.topics || []) {
+    const kind = TOPICS.types[t.toUpperCase()];
+    if (kind === undefined) out.unknown.push(t); else if (ticked.has(kind)) out.covered.push(`${t} (${kind})`); else out.extra.push(t);
+  }
+  return out;
+}
+function topicsNote() {
+  if (!(SETTINGS.topics || []).length) return {reason: "", note: ""};
+  if (TOPICS.problem) return {reason: "", note: TOPICS.problem + "."};
+  if (!Object.keys(TOPICS.types).length) return {reason: "", note: ""};
+  const r = topicsReport(), notes = [];
+  if (r.covered.length && !r.extra.length && !r.unknown.length)
+    return {reason: `every topic listed is in a ticked type already: ${r.covered.join(", ")}`, note: ""};
+  if (r.covered.length) notes.push(`In a ticked type already, so not needed here: ${r.covered.join(", ")}.`);
+  if (r.unknown.length) notes.push(`Not topics of Oblivion.esm: ${r.unknown.join(", ")}.`);
+  return {reason: "", note: notes.join(" ")};
+}
+async function loadTopics() {
+  if (!PROJECT || TOPICS.project === PROJECT) return;
+  TOPICS = {project: PROJECT, types: {}, problem: ""};
+  try { const r = await api("/api/topics"); if (TOPICS.project === PROJECT) TOPICS = Object.assign({project: PROJECT}, r); }
+  catch (e) { TOPICS.problem = e.message; }
+  applyUnused();
+}
+function applyUnused() {
+  if (!SETTINGS || !SCHEMA) return;
+  for (const row of $$("[data-row]", $("#form"))) {
+    const name = row.dataset.row, fixed = fixedRule(name);
+    let reason = fixed ? "" : unusedReason(name), note = "";
+    if (name === "topics" && !fixed && !reason) ({reason, note} = topicsNote());
+    if (fixed) {
+      SETTINGS[name] = fixed.value;
+      const el = $(`#f_${name}`, row); if (el) el.value = fixed.value;
+    }
+    row.classList.toggle("unused", !!reason);
+    $$("input, select, button", row).forEach(el => el.disabled = !!(reason || fixed));
+    $(".unused-note", row).textContent = fixed ? `Fixed to ${fixed.value}: ${fixed.reason}.` : reason ? `Not used: ${reason}.` : note;
+  }
+  markDirty();
+}
+function markDirty() { const d = PROJECT && JSON.stringify(SETTINGS) !== SAVED; $("#dirtyNote").textContent = d ? "unsaved changes" : ""; return d; }
+
+async function save() {
+  if (!PROJECT) return;
+  readForm();
+  try {
+    const r = await api("/api/project", {settings: SETTINGS});
+    SETTINGS = r.settings; SAVED = JSON.stringify(SETTINGS); WHERE = r.where || []; renderForm(); toast("saved"); refreshStatus();
+  } catch (e) { fail(e); }
+}
+$("#saveBtn").onclick = save;
+document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); } });
+window.addEventListener("beforeunload", e => { if (markDirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+async function browseInto(btn) {
+  const name = btn.dataset.browse, i = btn.dataset.index;
+  const input = i !== undefined ? $(`[data-field="${name}"][data-index="${i}"]`) : $(`#f_${name}`);
+  const start = input.value ? absolute(input.value) : projectDir();
+  const picked = await pick(btn.dataset.kind, start, "Choose " + name);
+  if (picked) { input.value = relative(picked); readForm(); }
+}
+function absolute(p) { return /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith("\\\\") ? p : projectDir() + "\\" + p.replace(/\//g, "\\"); }
+
+// ---------------------------------------------------------------- picker
+let PICK = null;
+function pick(kind, start, title, help) {
+  return new Promise(resolve => {
+    PICK = {kind, resolve, sel: null};
+    $("#pickTitle").textContent = title;
+    $("#pickHelp").textContent = help || "";
+    $("#pickHelp").style.display = help ? "" : "none";
+    $("#pickOk").textContent = kind === "dir" ? "Choose this folder" : "Choose";
+    $("#picker").showModal();
+    list(start || "");
+  });
+}
+async function list(path) {
+  let r;
+  try { r = await api("/api/browse?files=" + (PICK.kind === "dir" ? "0" : "1") + "&path=" + encodeURIComponent(path)); }
+  catch (e) { if (path) return list(""); return fail(e); }
+  PICK.path = r.path; PICK.parent = r.parent; PICK.sel = null;
+  $("#pickPath").value = r.path;
+  $("#pickList").innerHTML = r.dirs.map(d => `<div data-dir="${esc(d)}">📁 ${esc(d)}</div>`).join("") +
+    r.files.map(f => `<div class="file" data-file="${esc(f)}">${esc(f)}</div>`).join("");
+  $$("#pickList [data-dir]").forEach(el => el.ondblclick = el.onclick = () => list(r.path ? r.path.replace(/[\\]$/, "") + "\\" + el.dataset.dir : el.dataset.dir));
+  $$("#pickList [data-file]").forEach(el => {
+    el.onclick = () => { $$("#pickList .sel").forEach(x => x.classList.remove("sel")); el.classList.add("sel"); PICK.sel = r.path.replace(/[\\]$/, "") + "\\" + el.dataset.file; };
+    el.ondblclick = () => { PICK.sel = r.path.replace(/[\\]$/, "") + "\\" + el.dataset.file; done(); };
+  });
+}
+function done(cancel) {
+  $("#picker").close();
+  if (!PICK) return;
+  let out = null;
+  if (!cancel) {
+    if (PICK.kind === "dir") out = PICK.path || null;
+    else out = PICK.sel;
+  }
+  const r = PICK.resolve; PICK = null; r(out);
+}
+$("#pickUp").onclick = () => list(PICK.parent ?? "");
+$("#pickPath").onkeydown = e => { if (e.key === "Enter") list($("#pickPath").value); };
+$("#pickOk").onclick = () => done(false);
+$("#pickCancel").onclick = () => done(true);
+$("#picker").addEventListener("cancel", () => done(true));
+
+async function openDialog() {
+  const recent = STATUS && STATUS.recent.length ? STATUS.recent[0].replace(/[\\/][^\\/]*$/, "") : "";
+  const p = await pick("file", recent, "Open a project file (.json)");
+  if (p) openProject(p);
+}
+// The names a new project starts with (the server's starter_project makes the same).
+function starterNames(name) {
+  const stem = name.replace(/[^A-Za-z0-9]/g, "") || "MyNpc";
+  return {output_plugin: `${name} Voice.esp`, prefix: `${stem.slice(0, 8)}VO`, container: `${stem}Voice`};
+}
+function fileFromName(name) {
+  return (name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "my-npc") + ".json";
+}
+let NEW_FILE_TOUCHED = false;
+function newPath() {
+  const folder = $("#newFolder").value.trim().replace(/[\\/]+$/, "");
+  const file = $("#newFile").value.trim() || fileFromName($("#newName").value.trim());
+  return folder ? `${folder}\\${/\.json$/i.test(file) ? file : file + ".json"}` : "";
+}
+function renderNewPreview() {
+  const name = $("#newName").value.trim();
+  if (!NEW_FILE_TOUCHED) $("#newFile").value = name ? fileFromName(name) : "";
+  const path = newPath();
+  if (!name || !path) { $("#newPreview").innerHTML = "Give the NPC's name and a folder."; $("#newCreate").disabled = true; return; }
+  const n = starterNames(name);
+  $("#newPreview").innerHTML = `Makes <code>${esc(path)}</code>, starting with: plugin <code>${esc(n.output_plugin)}</code>,
+    prefix <code>${esc(n.prefix)}</code>, paks <code>${esc(n.container)}_P</code> (each can be changed on this page
+    afterwards; keep the prefix and pak names unique). The plan and the <code>recordings</code>, <code>work</code>,
+    <code>output</code> (the built mod) and <code>release</code> (zips) folders go beside the project file.`;
+  $("#newCreate").disabled = false;
+}
+function newDialog() {
+  showTab("project");
+  $("#noProject").style.display = "none"; $("#form").style.display = "none";
+  $("#newProject").style.display = "";
+  $("#newNotice").innerHTML = "";
+  NEW_FILE_TOUCHED = false;
+  renderNewPreview();
+  $("#newName").focus();
+}
+function closeNewForm() {
+  $("#newProject").style.display = "none"; $("#form").style.display = "";
+  $("#noProject").style.display = PROJECT ? "none" : "";
+}
+async function createProject(confirmed) {
+  const name = $("#newName").value.trim(), path = newPath();
+  if (!name || !path) return;
+  $("#newCreate").disabled = true;
+  try {
+    await api("/api/open", Object.assign({path, create: true, name}, confirmed ? {confirm: true} : {}));
+  } catch (e) {
+    $("#newCreate").disabled = false;
+    if (!/^MOD_FOLDER/.test(e.message)) {
+      $("#newNotice").innerHTML = `<div class="notice">${esc(e.message)}</div>`;
+      return;
+    }
+    if (await ask("#newNotice", e.message.replace(/^MOD_FOLDER /, ""), "Make the project there anyway", "Choose another folder")) {
+      return createProject(true);
+    }
+    $("#newFolder").focus();
+    return;
+  }
+  closeNewForm();
+  await loadProject(); await refreshStatus(); showTab("project");
+  toast("project made: fill in the NPC section, starting with npc_plugin");
+}
+$("#newName").oninput = renderNewPreview;
+$("#newFolder").oninput = renderNewPreview;
+$("#newFile").oninput = () => { NEW_FILE_TOUCHED = $("#newFile").value.trim() !== ""; renderNewPreview(); };
+$("#newBrowse").onclick = async () => {
+  const picked = await pick("dir", $("#newFolder").value.trim(), "The project's folder",
+    "Choose an existing folder, then add a new folder name in the Folder field if you like (it is made).");
+  if (picked) { $("#newFolder").value = picked; renderNewPreview(); }
+};
+$("#newCreate").onclick = () => createProject(false);
+$("#newCancel").onclick = closeNewForm;
+$("#openBtn").onclick = $("#openBtn2").onclick = openDialog;
+$("#newBtn").onclick = $("#newBtn2").onclick = newDialog;
+
+// ---------------------------------------------------------------- steps
+const STEPS = [
+  {cmd: "plan", title: "Plan the lines", text: "Picks the stock lines your NPC can say and their own lines, and writes the plan and the script (one row per audio file to make). Safe to run again: lines keep their ids."},
+  {cmd: "spoken", title: "Clean the spoken text", text: "Takes stage directions such as *LAUGH*, [Gasp!] or <sobbing> out of the words CosyVoice speaks and you read when recording; a laugh or a gasp becomes a laugh or a breath in generated speech. The subtitles keep the text as written. Check or change any line's words on the Lines page (✎ words): your changes are kept when this runs again."},
+  {cmd: "audio", title: "Fetch the stock references", text: "Pulls each line's stock recording from the game: its loudness and length, and the source for converting and for lip sync."},
+  {cmd: "generate", title: "Make the audio", text: "Record each line on the Lines page, or let CosyVoice make it (the Audio box of the Project page: a part for stock lines, one for own lines). This runs CosyVoice for the lines set to convert or speak that have no recording."},
+  {cmd: "check", title: "Check the audio", text: "Lists lines with no file, two files, or a length far from the stock line's."},
+  {cmd: "lipsync", title: "Mouth movement", text: "Retimes the stock lip sync to your audio, and makes it from the audio for own lines. The first run trains a small model (about 10 minutes)."},
+  {cmd: "build", title: "Build the mod", text: "Writes the plugin, the paks, the SyncMaps and the timing files into the mod folder. About 3 s a line."},
+];
+function modesText() {
+  if (!SETTINGS) return "";
+  const c = SETTINGS.copies_audio || "record", o = SETTINGS.own_audio || "record";
+  return `copies: ${c} · own lines: ${o}`;
+}
+// The steps "Run every step after the plan" runs (Make the audio only when a mode generates).
+function restSteps() {
+  const needs = SETTINGS && ((SETTINGS.copies_audio || "record") !== "record" || (SETTINGS.own_audio || "record") !== "record");
+  return STEPS.filter(s => s.cmd !== "plan" && (s.cmd !== "generate" || needs)).map(s => s.cmd);
+}
+let JOB = null, LASTLINE = "", LASTOUT = 0;
+let LINE_RUN = null, LINE_LIVE = null, LASTJOB = null;  // the Lines page's one-line run (lineRun)
+let LINES_INFO = {};  // the lines report besides its rows (target_voice, modes)
+// The running step's progress, from its latest "PROGRESS phase= done= total= what=" line (step_progress.py).
+let PROG = null;  // {phase, done, total, what, t0, d0}: t0/d0 when this phase was first seen, for the speed
+function readProgress(line) {
+  const m = /^PROGRESS phase=(\S+) done=(\d+) total=(\d+)(?: expect=([\d.]+))? what=(.*)$/.exec(line);
+  if (!m) return;
+  const [phase, done, total, expect, what] = [m[1], +m[2], +m[3], m[4] ? +m[4] : 0, m[5]];
+  if (!PROG || PROG.phase !== phase || PROG.what !== what || done < PROG.done) PROG = {phase, what, t0: Date.now(), d0: done, changed: Date.now()};
+  if (done !== PROG.done) PROG.changed = Date.now();
+  Object.assign(PROG, {done, total, expect});
+}
+function duration(s) { s = Math.round(s); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min`; }
+// The running card's live box: one element kept across re-renders, so the bar slides instead of jumping.
+let LIVE_EL = null;
+function liveBox() {
+  if (!LIVE_EL) {
+    LIVE_EL = document.createElement("div"); LIVE_EL.className = "live";
+    LIVE_EL.innerHTML = '<div class="pbar"><div></div></div><div class="pinfo"></div><div class="pline"></div>';
+  }
+  return LIVE_EL;
+}
+function updateLive() {
+  return fillLive(liveBox());
+}
+// The bar, its words and the last log line, in a live box (a step card's, or a line's on the Lines page).
+function fillLive(el) {
+  const job = JOB || (STATUS && STATUS.job);
+  if (!job || !job.running || !el.isConnected) return false;
+  const now = Date.now(), bar = $(".pbar", el), info = [];
+  const counted = PROG && PROG.total > 0, timed = !counted && PROG && PROG.expect > 0;
+  bar.classList.toggle("busy", !counted && !timed);
+  bar.classList.toggle("wait", !!counted && PROG.done < PROG.total && now - PROG.changed > 3000);  // between counts: still working
+  if (counted) {
+    const pct = Math.min(100, 100 * PROG.done / PROG.total);
+    $("div", bar).style.width = pct.toFixed(1) + "%";
+    info.push(`<b>${esc(PROG.what)}</b>: ${PROG.done} of ${PROG.total} (${Math.floor(pct)}%)`);
+    const secs = (now - PROG.t0) / 1000, rate = (PROG.done - PROG.d0) / secs;
+    if (secs > 3 && rate > 0) {
+      info.push(rate >= 1 ? `${rate.toFixed(1)} a second` : `${duration(1 / rate)} each`);
+      if (PROG.done < PROG.total) info.push(`about ${duration((PROG.total - PROG.done) / rate)} left`);
+    }
+  } else if (timed) {  // no count, but it took about expect seconds before: fill over that time, never quite to the end
+    const secs = (now - PROG.t0) / 1000, pct = Math.min(95, 100 * secs / PROG.expect);
+    $("div", bar).style.width = pct.toFixed(1) + "%";
+    bar.classList.toggle("wait", secs > PROG.expect);
+    info.push(`<b>${esc(PROG.what)}</b>: ` + (secs < PROG.expect ? `about ${duration(PROG.expect - secs)} left`
+      : `taking longer than the ${duration(PROG.expect)} it took before`));
+  } else {
+    $("div", bar).style.width = "";
+    info.push(`<b>${esc(PROG ? PROG.what : "starting")}</b>`);
+  }
+  info.push(`running for ${duration(Math.max(0, now / 1000 - job.started))}`);
+  const quiet = LASTOUT ? (now - LASTOUT) / 1000 : 0;
+  if (quiet >= 20) info.push(`<span class="quiet" title="no new log line for a while: a long tool call can be quiet; Stop if it stays so">quiet for ${duration(quiet)}</span>`);
+  $(".pinfo", el).innerHTML = info.join(" · ");
+  $(".pline", el).textContent = LASTLINE || "starting…";
+  return true;
+}
+function renderSteps() {
+  const steps = (STATUS && STATUS.steps) || {};
+  const job = JOB || (STATUS && STATUS.job);
+  const queue = job && job.running ? (job.commands || [job.current]) : [];
+  const rest = restSteps(), title = c => STEPS.find(s => s.cmd === c).title;
+  const names = rest.map(title), list = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names.join("");
+  $("#runRestNote").textContent = `Runs ${list}, in that order, and stops at the first that fails.` +
+    (rest.includes("generate") ? "" : " Make the audio is left out: every line is set to record (record them on the Lines page).");
+  $("#runRestBtn").disabled = !!(job && job.running);
+  // a step left part done (stopped, failed, or planned again since): carry on from it
+  const states = (STATUS && STATUS.states) || {};
+  const first = STEPS.find(s => s.cmd !== "plan" && states[s.cmd] && states[s.cmd].state === "incomplete" && rest.includes(s.cmd));
+  const resume = first ? rest.slice(rest.indexOf(first.cmd)) : [];
+  $("#resumeBtn").style.display = first && !(job && job.running) ? "" : "none";
+  $("#resumeBtn").textContent = first ? `Resume from ${first.title}` : "";
+  $("#resumeBtn").title = first ? `${states[first.cmd].note}: runs ${resume.map(title).join(", ")}; work already done is kept` : "";
+  $("#resumeBtn").onclick = () => run(resume);
+  $("#runRestBtn").className = "btn " + (first ? "" : "primary");
+  $("#stepList").innerHTML = STEPS.map((s, i) => {
+    const st = steps[s.cmd];
+    const running = job && job.running && job.current === s.cmd;
+    const waiting = !running && queue.indexOf(s.cmd) > queue.indexOf(job && job.current);
+    const fs = states[s.cmd];  // from the files the step leaves
+    const partial = !running && !waiting && fs && fs.state === "incomplete";
+    const state = running ? "run" : waiting ? "" : partial ? "part" : st ? (st.exit === 0 ? "done" : st.exit == null ? "" : "fail") : "";
+    let extra = "";
+    if (s.cmd === "plan") {
+      extra = `<div style="margin-top:6px"><button class="btn small" data-review>${REVIEW.open ? "Hide the lines" : "Review the lines"}</button>
+        <span class="muted">every planned line's text, by topic, with the words each is said with</span></div>`;
+    }
+    if (s.cmd === "generate") {
+      const needs = SETTINGS && ((SETTINGS.copies_audio || "record") !== "record" || (SETTINGS.own_audio || "record") !== "record");
+      extra = `<div class="muted" style="margin-top:4px">${esc(modesText())}${needs && STATUS && !STATUS.tools.cosyvoice.ok ? ' · <span class="badtxt">CosyVoice is not installed (Setup page)</span>' : ""}${needs && SETTINGS && !SETTINGS.convert_to ? ' · <span class="badtxt">set convert_to</span>' : ""}</div>`;
+    }
+    const summary = waiting ? "waiting: runs after " + title(queue[queue.indexOf(s.cmd) - 1])
+      : st ? `${st.when}  ${st.summary.join("\n")}` : "not run yet";
+    const found = fs && !running && !waiting && fs.state !== "skipped" && s.cmd !== "plan"
+      ? `<div class="found ${fs.state}">${fs.state === "incomplete" ? "Not finished: " : fs.state === "done" ? "Found: " : fs.state === "stale" ? "Out of date: " : ""}${esc(fs.note)}${fs.state === "incomplete" ? " · <b>Resume</b> carries on from there" : fs.other_voice ? "" : fs.state === "stale" ? " · run it again (work still valid is kept)" : ""}${fs.other_voice ? ` <button class="btn small" data-remake title="Run keeps them; this makes them again in ${esc(fs.voice)}">Make them again in ${esc(fs.voice)}</button>` : ""}</div>` : "";
+    const busy = job && job.running;
+    const live = running ? '<div class="live-slot"></div>' : "";
+    return `<div class="card step${waiting ? " waiting" : ""}" data-step="${s.cmd}"><div class="n ${state}" ${partial ? 'title="not finished"' : ""}>${state === "done" ? "✓" : state === "fail" ? "!" : state === "part" ? "…" : i + 2}</div>
+      <div><h3>${esc(s.title)} <span class="muted mono">${s.cmd}</span></h3><div class="muted">${esc(s.text)}</div>${extra}</div>
+      <div><button class="btn ${busy ? "" : "primary"}" data-run="${s.cmd}" ${busy ? "disabled" : ""}>${running ? "running…" : waiting ? "waiting" : partial ? "Resume" : "Run"}</button></div>
+      ${live || found + `<div class="summary">${esc(summary)}</div>`}</div>`;
+  }).join("");
+  $$("[data-run]").forEach(b => b.onclick = () => run([b.dataset.run]));
+  $$("[data-remake]").forEach(b => b.onclick = () => remakeOtherVoice());
+  const slot = $("#stepList .live-slot");
+  if (slot) { slot.replaceWith(liveBox()); updateLive(); }
+  const planCard = $('[data-step="plan"]'), planWhen = (steps.plan || {}).when || "";
+  reviewProject();
+  if (REVIEW.open && planCard) {
+    planCard.appendChild(reviewPanel());  // the same element each time: its search and scroll stay
+    if (REVIEW.when !== planWhen) loadReview(planWhen);  // planned again: read the new plan
+  }
+  $$("[data-review]").forEach(b => b.onclick = () => { reviewProject(); REVIEW.open = !REVIEW.open; renderSteps(); });
+}
+// ---- the Plan step's review: every planned line's text (from /api/review, which logs UI_REVIEW)
+const REVIEW = {project: null, open: false, rows: [], when: null, error: "", el: null};  // when: the plan read (null: none yet)
+function reviewProject() {  // another project open: its own review, closed
+  if (REVIEW.project !== PROJECT) Object.assign(REVIEW, {project: PROJECT, open: false, rows: [], when: null, error: ""});
+}
+function reviewPanel() {
+  if (REVIEW.el) return REVIEW.el;
+  const el = document.createElement("div"); el.className = "review";
+  el.innerHTML = `<div class="row" style="margin:0">
+      <input type="text" id="revSearch" placeholder="Search text, key, topic or quest" style="flex:1">
+      <select id="revKind"><option value="">copies and own lines</option><option value="copy">copies</option><option value="own">own lines</option></select>
+      <label class="muted"><input type="checkbox" id="revDirs"> only lines with stage directions</label>
+      <span class="muted" id="revCount"></span></div>
+    <div class="list" id="revList"></div>`;
+  ["#revSearch", "#revKind", "#revDirs"].forEach(s => $(s, el).addEventListener("input", renderReview));
+  $("#revList", el).addEventListener("click", e => {
+    const key = e.target.closest("[data-goto]");
+    if (!key) return;
+    showTab("lines"); $("#search").value = key.dataset.goto; $("#search").dispatchEvent(new Event("input"));
+  });
+  return REVIEW.el = el;
+}
+async function loadReview(when) {
+  REVIEW.when = when; REVIEW.loading = true; renderReview();
+  try { REVIEW.rows = (await api("/api/review")).rows; REVIEW.error = ""; }
+  catch (e) { REVIEW.rows = []; REVIEW.error = e.message; }
+  REVIEW.loading = false; renderReview();
+}
+function renderReview() {
+  const el = reviewPanel(), q = $("#revSearch", el).value.trim().toLowerCase(), kind = $("#revKind", el).value;
+  const dirs = $("#revDirs", el).checked;
+  const rows = REVIEW.rows.filter(r => (!kind || r.kind === kind) && (!dirs || r.directions.length) &&
+    (!q || [r.key, r.text, r.spoken || "", r.topic, r.quest].join(" ").toLowerCase().includes(q)));
+  const groups = new Map();
+  for (const r of rows) { const g = `${r.kind === "own" ? "Own lines" : "Copies"} · ${r.topic}`; (groups.get(g) || groups.set(g, []).get(g)).push(r); }
+  $("#revCount", el).textContent = REVIEW.error ? "" : `${rows.length} of ${REVIEW.rows.length} lines · ${groups.size} topics`;
+  $("#revList", el).innerHTML = REVIEW.error ? `<div class="badtxt">${esc(REVIEW.error)}</div>`
+    : !REVIEW.rows.length ? `<div class="muted">${REVIEW.loading ? "reading the plan…" : "the plan has no lines"}</div>`
+    : [...groups].map(([g, rs]) => `<div class="rv-h">${esc(g)} <span class="muted">(${rs.length})</span></div>` + rs.map(r =>
+      `<div class="rv"><div class="mono key" data-goto="${esc(r.key)}" title="open on the Lines page">${esc(r.key)}</div>
+        <div>${esc(r.text)} <span class="muted">· ${esc(r.emotion)} ${esc(r.emotion_value)} · ${esc(r.quest)}</span>
+        ${r.spoken !== null ? `<div class="said">Says: ${r.spoken ? `<span class="w">${esc(r.spoken)}</span>` : '<span class="badtxt">nothing: only directions</span>'}${r.edited ? ' <span class="chip">edited</span>' : ""}</div>` : ""}</div></div>`).join("")).join("");
+}
+$("#runRestBtn").onclick = () => run(restSteps());
+$("#stopBtn").onclick = () => api("/api/stop", {}).then(r => toast(r.stopped ? "stopped" : "nothing running")).catch(fail);
+
+async function run(commands, extra = {}, opts = {}) {
+  if (markDirty()) await save();  // a run reads the saved project
+  $("#stepsNotice").innerHTML = "";
+  try {
+    await api("/api/run", Object.assign({commands}, extra));
+  } catch (e) {
+    if (e.status === 409 && e.message === "game_running") {
+      showTab("steps");
+      if (!await ask("#stepsNotice", "The game is running. Building into a mod folder the game uses can freeze it: " +
+                     "close the game first.", "Build anyway")) return;
+      return run(commands, Object.assign({}, extra, {confirm: true}), opts);
+    }
+    fail(e);
+    return false;
+  }
+  $("#log").textContent = ""; LOGNEXT = 0; LASTLINE = ""; PROG = null; LASTOUT = Date.now();
+  if (opts.onStart) opts.onStart();
+  if (!$("#steps").classList.contains("on") && !opts.quiet) openConsole(true);  // the Steps page shows progress on its cards
+  pollJob();
+  return true;
+}
+
+// ---------------------------------------------------------------- console
+function openConsole(open) { $("#console").classList.toggle("closed", !open); $("#consoleToggle").textContent = open ? "hide" : "show"; }
+$("#consoleBar").onclick = () => openConsole($("#console").classList.contains("closed"));
+function logClass(line) {
+  if (line.startsWith("PROGRESS ")) return "u";
+  if (/error|FAIL|Traceback|exit=[1-9]/.test(line)) return "e";
+  if (/_DONE|SETUP_INSTALLED|exit=0/.test(line)) return "d";
+  if (/WARN|MISSING|STALE|CAPPED|CHECK_LENGTH|NEEDS|DUPLICATE/.test(line)) return "w";
+  if (/^UI_|^  /.test(line)) return "u";
+  return "";
+}
+async function pollJob() {
+  POLLING = true;
+  try {
+    for (;;) {
+      const j = await api("/api/job?since=" + LOGNEXT);
+      if (j.lines.length) {
+        const log = $("#log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+        const frag = document.createDocumentFragment();
+        for (const line of j.lines) { const s = document.createElement("span"); s.className = logClass(line); s.textContent = line + "\n"; frag.appendChild(s); }
+        log.appendChild(frag);
+        while (log.childNodes.length > 4000) log.removeChild(log.firstChild);
+        if (atEnd) log.scrollTop = log.scrollHeight;
+      }
+      LOGNEXT = j.next;
+      if (j.lines.length) LASTOUT = Date.now();
+      for (const line of j.lines) readProgress(line);
+      const shown = j.lines.filter(l => l.trim() && !l.startsWith("PROGRESS ")).pop();
+      if (shown) LASTLINE = shown.length > 220 ? shown.slice(0, 220) + "…" : shown;
+      const moved = !JOB || JOB.current !== j.current;
+      if (moved) PROG = null;  // a new step: its own progress
+      JOB = j;
+      if (moved && j.running) refreshStatus();  // a step finished: its card's result
+      else if (!updateLive()) renderSteps();
+      updateLineLive();
+      LASTJOB = j;
+      $("#consoleTitle").textContent = j.name ? `${j.name}${j.running ? " (running " + j.current + ")" : " — exit " + j.exit}` : "";
+      $("#jobPill").textContent = j.running ? "running: " + j.current : "idle";
+      $("#jobPill").className = "pill " + (j.running ? "warn" : "");
+      if (!j.running) break;
+      await new Promise(r => setTimeout(r, 900));
+    }
+  } catch (e) { /* the next status poll shows it */ }
+  POLLING = false; JOB = null;
+  lineRunEnded(LASTJOB);
+  await refreshStatus();
+  if ($("#lines").classList.contains("on")) loadLines();
+}
+
+// ---------------------------------------------------------------- lines
+async function loadLines() {
+  if (!PROJECT) { $("#linesTable tbody").innerHTML = `<tr><td colspan="7" class="muted">Open a project first.</td></tr>`; return; }
+  try { const r = await api("/api/lines"); LINES = r.rows; LINES_INFO = r; renderLines(); }
+  catch (e) { $("#linesTable tbody").innerHTML = `<tr><td colspan="7" class="muted">${esc(e.message)}. Run the Plan step first.</td></tr>`; }
+}
+function filtered() {
+  const q = $("#search").value.trim().toLowerCase(), k = $("#fKind").value, st = $("#fStatus").value;
+  return LINES.filter(r => (!k || r.kind === k) &&
+    (!st || (st === "missing" ? !r.file : st === "warn" ? r.length_warning : st === "failed" ? r.gen_failed
+      : st === "other_voice" ? r.other_voice : st === "needs_convert" ? r.needs_convert
+      : st === "chosen" ? r.choice && r.choice.explicit : r.source === st)) &&
+    (!q || (r.key + " " + r.text + " " + (r.spoken || "") + " " + r.topic + " " + r.quest).toLowerCase().includes(q)));
+}
+function renderLines() {
+  const rows = filtered(), cosy = STATUS && STATUS.tools.cosyvoice.ok;
+  const busy = !!LINE_RUN || !!(JOB && JOB.running) || !!(STATUS && STATUS.job && STATUS.job.running);
+  showTargetVoice(); showModes(); showRemake(busy, cosy);
+  const have = LINES.filter(r => r.file).length;
+  $("#lineCounts").textContent = `${have} of ${LINES.length} lines have audio · showing ${Math.min(rows.length, SHOWN)} of ${rows.length}`;
+  $("#moreLines").style.display = rows.length > SHOWN ? "" : "none";
+  $("#linesTable tbody").innerHTML = rows.slice(0, SHOWN).map(r => {
+    const c = r.choice || {}, from = r.made_from || c.sample;
+    const audio = r.duplicate ? '<span class="chip bad" title="two recordings of this line in the recordings folder">two files</span>'
+      : r.file ? (r.source === "recorded" ? `<span class="chip good" title="${esc(r.file)}">${/^conv-/.test(c.sample || "") ? "converted: " : "as is: "}${esc(sampleLabel(c.sample))}</span>`
+                                         : `<span class="chip" title="${esc(r.file)}">converted: ${esc(sampleLabel(from))}</span>`)
+      : r.gen_failed ? '<span class="chip bad">failed</span>'
+      : `<span class="chip bad" title="${esc(missingWhy(r))}">no audio</span>`;
+    const secs = r.seconds != null ? r.seconds.toFixed(2) : "";
+    const warn = r.length_warning ? ' <span class="chip warn" title="far from the stock length">length</span>' : "";
+    const other = r.other_voice ? ` <span class="chip warn" title="converted into ${esc(r.made_in)}; the target voice is now ${esc(LINES_INFO.target_voice || "")}">other voice</span>` : "";
+    const stale = r.needs_convert && r.file ? ' <span class="chip warn" title="the chosen sample changed since it was converted">needs converting</span>' : "";
+    const own = r.kind === "own", open = OPEN.has(r.key);
+    return `<tr class="${r.file ? "" : "missing"}${open ? " open" : ""}" data-key="${esc(r.key)}">
+      <td class="key mono">${esc(r.key)}<div class="muted">${esc(r.kind)}</div></td>
+      <td class="text">${esc(r.text)}${saidHtml(r)}<div class="muted">${esc(r.topic)} · ${esc(r.emotion)} ${esc(r.emotion_value)} · ${esc(r.quest)}</div></td>
+      <td class="num" ${own ? 'title="the template\'s length: a stock line with other words"' : ""}>${r.stock_seconds != null ? r.stock_seconds.toFixed(2) + (own ? '<div class="muted">template</div>' : "") : ""}</td>
+      <td class="num">${secs}${warn}</td>
+      <td>${audio}${stale}${other}<div class="muted" title="${c.explicit ? "a sample you picked for this line (samples)" : "no sample picked for this line: the project default (Made by) for its kind"}">${c.explicit ? "your pick" : "project default"}: ${esc(defaultText(c))}</div></td>
+      <td>${r.lipsync ? `<span class="chip">${esc(r.lipsync)}</span>` : ""}</td>
+      <td><div class="actions">
+        <button class="btn small" data-play="yours" ${r.play_line ? "" : "disabled"} title="${r.play_line === "line" ? "the line's audio, as the build uses it: the sample selected for use, or its conversion" : r.play_line ? `the sample selected for use (${esc(sampleLabel(r.play_line))}), as it is: not converted yet` : "nothing selected for use has audio yet"}">▶ line</button>
+        ${own ? `<button class="btn small" data-play="stock" ${r.has_stock ? "" : "disabled"} title="the stock line this new line is built on (its emotion, timing and mouth movement; the stock voice is copied from it): other words">▶ template</button>`
+          : `<button class="btn small" data-play="stock" ${r.has_stock ? "" : "disabled"} title="the game's recording of this line">▶ stock</button>`}
+        <button class="btn small" data-words title="the words this line is said with (the subtitle keeps its text)">✎ words</button>
+        <button class="btn small ${open ? "on" : ""}" data-samples title="the samples this line can be made from: make, record or upload one, then convert it into the target voice or use it as it is">samples (${r.samples.length}) ${open ? "▴" : "▾"}</button>
+      </div></td></tr>` + (open ? `<tr class="samplesrow" data-key="${esc(r.key)}"><td colspan="7">${samplesPanel(r, busy, cosy)}</td></tr>` : "");
+  }).join("");
+  const slot = $("#linesTable .live-slot");
+  if (slot) { slot.appendChild(lineLiveBox()); updateLineLive(); }
+  const keyOf = b => b.closest("tr").dataset.key;
+  $$("#linesTable [data-play]").forEach(b => b.onclick = () => play(keyOf(b), b.dataset.play, b, b.dataset.voice));
+  $$("#linesTable [data-words]").forEach(b => b.onclick = () => editWords(keyOf(b)));
+  $$("#linesTable [data-samples]").forEach(b => b.onclick = () => { const k = keyOf(b); OPEN.has(k) ? OPEN.delete(k) : OPEN.add(k); renderLines(); });
+  $$("#linesTable [data-convert]").forEach(b => b.onclick = () => convertSample(keyOf(b), b.dataset.convert));
+  $$("#linesTable [data-clean]").forEach(b => b.onclick = () => cleanSample(keyOf(b), b.dataset.clean, b));
+  $$("#linesTable [data-pick]").forEach(b => b.onchange = () => { const p = JSON.parse(b.dataset.pick); choose(keyOf(b), p.sample, p.use); });
+  $$("#linesTable [data-reset]").forEach(b => b.onclick = () => choose(keyOf(b), null));
+  $$("#linesTable [data-make]").forEach(b => b.onclick = () => makeSample(keyOf(b), b.dataset.make));
+  $$("#linesTable [data-rec]").forEach(b => b.onclick = () => record(keyOf(b), b));
+  $$("#linesTable [data-up]").forEach(b => b.onclick = () => chooseUpload(keyOf(b)));
+  $$("#linesTable [data-clear]").forEach(b => b.onclick = () => clearAudio(b));
+}
+// A line's samples: the radio button picks the one the line uses (the build's audio). Each original
+// can be converted into the target voice; each conversion is kept as an entry of its own, under the
+// sample it was made from. Made ones can be deleted (×); new ones made, recorded or uploaded.
+function samplesPanel(r, busy, cosy) {
+  const c = r.choice || {}, target = LINES_INFO.target_voice || "the target voice", aud = auditionClip();
+  const all = r.samples.slice();
+  if (c.sample && !all.some(s => s.name === c.sample))  // e.g. the stock voice, made when the line is converted
+    all.push({name: c.sample, kind: c.sample, deletable: false, missing: true, select: null});
+  const isConv = s => s.kind === "conv" || s.kind === "converted";
+  // a tree: each derived sample (a conversion, a clean-up) under the one it was made from
+  const names = new Set(all.map(s => s.name)), ordered = [];
+  const add = (s, depth) => {
+    ordered.push(Object.assign({depth, under: depth > 0}, s));
+    all.filter(v => v.from === s.name && v.name !== s.name).forEach(v => add(v, depth + 1));
+  };
+  all.filter(s => !s.from || !names.has(s.from)).forEach(s => add(s, 0));
+  const off = busy ? 'disabled title="a run is going on"' : "", needCosy = cosy && !busy ? "" : "disabled";
+  const rowsHtml = ordered.length ? ordered.map(s => {
+    const chosen = c.sample === s.name, conv = isConv(s);
+    const state = s.in_use ? (c.explicit ? "in use (your pick)" : "in use (project default)")
+      : !chosen ? "" : c.use === "as_is" ? "chosen: not found"
+      : r.needs_convert ? (s.missing ? "chosen: made when converted" : "chosen: needs converting")
+      : "chosen: its conversion is in use";
+    const label = s.under && conv ? `↳ converted into ${s.into || "?"}` : s.under && s.kind === "clean" ? "↳ cleaned up"
+      : sampleLabel(s.name);
+    const pick = s.select ? JSON.stringify(s.select) : "";
+    const pickOk = s.select && !s.missing && !busy;
+    return `<div class="srow${s.in_use ? " chosen" : ""}" style="${s.depth ? `padding-left:${22 * s.depth}px` : ""}" data-sample="${esc(s.name)}">
+      <label class="sname" title="${pickOk ? "use this for the line" : s.missing ? "not made yet" : "can't be chosen: its sample is gone"}">
+        <input type="radio" name="use-${esc(r.key)}" data-pick="${esc(pick)}" ${s.in_use ? "checked" : ""} ${pickOk ? "" : "disabled"}>
+        <b>${esc(label)}</b>${s.seconds != null ? ` <span class="muted">${s.seconds.toFixed(2)} s</span>` : ""}</label>
+      <span class="sstate ${chosen && r.needs_convert ? "warn" : ""}">${esc(state)}</span>
+      <span class="actions">
+        <button class="btn small" data-play="sample" data-voice="${esc(s.name)}" ${s.missing ? "disabled" : ""}>▶</button>
+        ${s.kind === "clean" || s.missing ? "" : `<button class="btn small" data-clean="${esc(s.name)}" ${busy ? "disabled" : ""} title="a cleaned-up copy, as a new sample under this one: rumble and steady background noise taken out, and the silence before and after the speech cut (or padded) to what this voice's stock recordings have">clean up</button>`}
+        ${conv ? "" : `<button class="btn small ${chosen && c.use === "convert" && r.needs_convert ? "primary" : ""}" data-convert="${esc(s.name)}" ${needCosy} title="convert this sample into ${esc(target)} (CosyVoice) and use the conversion: it is kept as an entry under this one">convert → ${esc(target)}</button>`}
+        ${s.deletable ? `<button class="btn small x" data-clear="sample" data-voice="${esc(s.name)}" title="${s.kind === "recording" ? "move your recording out of the recordings folder (into _replaced, beside it)" : `delete this ${conv ? "conversion" : "sample"}`}">×</button>` : ""}
+      </span></div>`;
+  }).join("") : '<div class="muted">No samples yet: make, record or upload one below.</div>';
+  return `<div class="samples">${rowsHtml}
+    <div class="snew"><span class="muted">New sample:</span>
+      <button class="btn small" data-make="stockvoice" ${needCosy} title="the stock voice says the line's words (copied from ${r.kind === "own" ? "its template" : "its own recording"}), not converted">stock voice</button>
+      <button class="btn small" data-make="target" ${needCosy} title="the line spoken straight in the target voice (${esc(target)})">target voice</button>
+      <button class="btn small" data-make="audition" ${needCosy} ${aud ? "" : "disabled"} title="${aud ? `the line spoken in the audition voice (${esc(aud.split(/[\\/]/).pop())})` : "choose an audition voice above first"}">audition voice</button>
+      <button class="btn small rec" data-rec ${off} title="record the line with your microphone">● record</button>
+      <button class="btn small" data-up ${off} title="an audio file of the line, in any voice">upload</button>
+      <span class="spacer"></span>
+      ${c.explicit ? `<button class="btn small" data-reset ${off} title="forget the sample you picked for this line, and make it the way the project default (Made by) says for its kind: ${esc(defaultText(r.default))}">use project default (${esc(defaultText(r.default))})</button>` : ""}
+    </div>
+    ${LINE_RUN && LINE_RUN.key === r.key ? '<div class="live-slot"></div>' : ""}</div>`;
+}
+// The recordings setting (older names: generate = ignore, use = as_is).
+function recordingsUse() {
+  const v = (SETTINGS && SETTINGS.recordings) || "ignore";
+  return {generate: "ignore", use: "as_is"}[v] || v;
+}
+// What a line's audio is made from, in words: {sample, use} as the server gives it.
+function defaultText(c) {
+  if (!c) return "";
+  if (!c.sample) return c.use === "as_is" ? "your recording (none yet)" : "nothing to make it from yet";
+  return c.use === "as_is" ? `${sampleLabel(c.sample)}, as it is` : `${sampleLabel(c.sample)} → target voice`;
+}
+function sampleLabel(n) {
+  if (!n) return "nothing yet";
+  const target = LINES_INFO.target_voice;
+  if (n === "stock") return "game recording";
+  if (n === "recording") return "your recording (recordings folder)";
+  if (n === "take") return "your take (takes folder)";
+  if (n === "stockvoice") return "stock voice";
+  const m = /^(rec|upload)-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)$/.exec(n);
+  if (m) return `${m[1] === "rec" ? "recorded" : "uploaded"} ${m[3]}-${m[4]} ${m[5]}:${m[6]}`;
+  if (n.startsWith("voice-")) { const v = n.slice(6); return v === target ? `target voice (${v})` : `${v} voice`; }
+  if (n.startsWith("audition-")) return `old audition in ${n.slice(9)}`;
+  if (n === "converted") return "converted (made before conversions were kept)";
+  if (n.startsWith("clean-")) return `${sampleLabel(n.slice(6))}, cleaned up`;
+  const cv = /^conv-(.+)-to-([^]*)$/.exec(n);
+  if (cv) { const at = n.lastIndexOf("-to-"); return `${sampleLabel(n.slice(5, at))} → ${n.slice(at + 4)}`; }
+  return n;
+}
+function missingWhy(r) {
+  const c = r.choice || {};
+  if (!c.sample) return r.mode === "record" ? "record or upload it (samples)" : "make a sample (samples)";
+  return c.use === "convert" ? "chosen, not converted yet: convert it (samples), or Make them above" : "its chosen sample is gone";
+}
+function auditionClip() { return $("#auditionVoice").value.trim(); }
+const OPEN = new Set();  // lines whose samples are shown
+async function cleanSample(key, sample, btn) {
+  btn.disabled = true; btn.textContent = "cleaning…";
+  try {
+    const r = await api("/api/clean", {key, sample});
+    toast(`${key}: cleaned up "${sampleLabel(sample)}": silence before ${r.lead_before.toFixed(2)} → ${r.lead_after.toFixed(2)} s, after ${r.tail_before.toFixed(2)} → ${r.tail_after.toFixed(2)} s`);
+  } catch (e) { fail(e); }
+  await loadLines();
+}
+async function choose(key, sample, use = "convert") {
+  try { await api("/api/choice", {key, sample, use}); } catch (e) { return fail(e); }
+  await loadLines();
+}
+async function convertSample(key, sample) {
+  try { await api("/api/choice", {key, sample, use: "convert"}); } catch (e) { return fail(e); }
+  lineRun(key, "generate", {force: true}, `converting ${sampleLabel(sample)} into ${LINES_INFO.target_voice || "the target voice"}`);
+}
+function makeSample(key, which) {
+  if (which === "audition" && !auditionClip()) return toast("choose an audition voice above first");
+  const extra = which === "stockvoice" ? {source: "stockvoice"} : which === "target" ? {source: "voice"} : {source: "voice", voice_clip: auditionClip()};
+  const what = which === "stockvoice" ? "the stock voice" : which === "target" ? (LINES_INFO.target_voice || "the target voice") : auditionClip().split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
+  lineRun(key, "sample", extra, `a sample in ${what}`);
+}
+// The words a line is said with, when they aren't its text (the Clean the spoken text step; ✎ words).
+function saidHtml(r) {
+  if (r.spoken === null || r.spoken === undefined) return "";
+  const words = r.spoken ? `<span class="w">${esc(r.spoken)}</span>` : '<span class="badtxt">nothing to say: only directions (record it, or give it words)</span>';
+  return `<div class="said">Says: ${words}${r.spoken_edited ? ' <span class="chip">edited</span>' : ""}` +
+    `${r.spoken_text_changed ? ' <span class="chip warn" title="the line\'s text changed since you edited its words">text changed</span>' : ""}` +
+    `${r.directions.length ? `<div class="muted">Directions: ${r.directions.map(esc).join(" · ")}</div>` : ""}</div>`;
+}
+function editWords(key) {
+  const r = LINES.find(x => x.key === key), cell = $(`#linesTable tr[data-key="${key}"] td.text`);
+  if (!r || !cell || $(".said input", cell)) return;
+  const box = document.createElement("div"); box.className = "said";
+  box.innerHTML = `<input type="text" value="${esc(r.spoken !== null && r.spoken !== undefined ? r.spoken : r.text)}">
+    <div class="row" style="margin:0"><button class="btn small primary" data-s="save">Save</button>
+    <button class="btn small" data-s="reset" title="back to the text without its stage directions">Reset</button>
+    <button class="btn small" data-s="cancel">Cancel</button>
+    <span class="muted">[laughter] and [breath] make a laugh or a breath in generated speech.</span></div>`;
+  const old = $(".said", cell); if (old) old.replaceWith(box); else cell.firstChild.after(box);
+  const input = $("input", box); input.focus();
+  const send = spoken => api("/api/spoken", {key, spoken}).then(loadLines).catch(fail);
+  $('[data-s="save"]', box).onclick = () => send(input.value);
+  $('[data-s="reset"]', box).onclick = () => send(null);
+  $('[data-s="cancel"]', box).onclick = renderLines;
+  input.onkeydown = e => { if (e.key === "Enter") send(input.value); if (e.key === "Escape") renderLines(); };
+}
+["#search", "#fKind", "#fStatus"].forEach(s => $(s).addEventListener("input", () => { SHOWN = 200; renderLines(); }));
+$("#moreLines").onclick = () => { SHOWN += 300; renderLines(); };
+$("#reloadLines").onclick = loadLines;
+
+let PLAYING = null;
+
+// × beside a generated line or an audition: a first click asks, a second (within 3 s) deletes.
+function clearAudio(btn) {
+  if (!btn.classList.contains("armed")) {
+    btn.classList.add("armed"); btn.textContent = "delete?";
+    setTimeout(() => { btn.classList.remove("armed"); btn.textContent = "×"; }, 3000);
+    return;
+  }
+  const key = btn.closest("tr").dataset.key, which = btn.dataset.clear, voice = btn.dataset.voice || "";
+  $("#player").pause(); PLAYING = null;
+  api("/api/clear", {key, which, voice})
+    .then(r => { toast(`${voice === "recording" ? "moved aside" : "deleted"} ${which === "sample" ? `the sample "${sampleLabel(voice)}"` : which === "audition" ? `the ${voice} audition` : "the generated audio"} of ${key} (${r.removed.length} file${r.removed.length === 1 ? "" : "s"})`); loadLines(); })
+    .catch(fail);
+}
+
+// One line's generate or audition: its row shows the bar (the log stays closed unless it fails).
+async function lineRun(key, cmd, extra, what) {
+  OPEN.add(key);
+  const started = await run([cmd], Object.assign({keys: [key]}, extra), {quiet: true,
+    onStart: () => { LINE_RUN = {key, cmd, what, t0: Date.now()}; LASTJOB = null; }});
+  if (started) renderLines();
+}
+function lineLiveBox() {
+  if (!LINE_LIVE) {
+    LINE_LIVE = document.createElement("div"); LINE_LIVE.className = "live";
+    LINE_LIVE.innerHTML = '<div class="prow"><div class="pbar"><div></div></div>' +
+      '<button class="btn small" data-l="log">log</button><button class="btn small" data-l="stop">Stop</button></div>' +
+      '<div class="pinfo"></div><div class="pline"></div>';
+    $('[data-l="log"]', LINE_LIVE).onclick = () => openConsole(true);
+    $('[data-l="stop"]', LINE_LIVE).onclick = () => api("/api/stop", {}).then(r => toast(r.stopped ? "stopped" : "nothing running")).catch(fail);
+  }
+  return LINE_LIVE;
+}
+function updateLineLive() { if (LINE_RUN && LINE_LIVE) fillLive(LINE_LIVE); }
+function lineRunEnded(job) {
+  const ran = LINE_RUN; LINE_RUN = null;
+  if (!ran) return;
+  const secs = ((Date.now() - ran.t0) / 1000).toFixed(1);
+  if (job && job.exit === 0) toast(`${ran.key}: ${ran.what} done (${secs} s)`);
+  else { toast(`${ran.key}: ${ran.what} ${job && job.exit != null ? "failed: see the log" : "stopped"}`); if (job && job.exit) openConsole(true); }
+}
+
+// The target voice: the project's convert_to, changed here or on the Project page.
+function showTargetVoice() {
+  const input = $("#targetVoice"), saved = (SETTINGS && SETTINGS.convert_to) || "";
+  if (document.activeElement !== input && !input.dataset.edited) input.value = saved;
+  const changed = input.value.trim() !== saved;
+  const used = SETTINGS && ((SETTINGS.copies_audio || "record") !== "record" || (SETTINGS.own_audio || "record") !== "record");
+  $("#targetSave").disabled = !PROJECT || !changed;
+  $("#targetPlay").disabled = !saved;
+  const note = $("#targetNote");
+  note.className = "muted" + (changed ? " changed" : "");
+  note.textContent = changed ? "not saved yet"
+    : !used ? "not used now: every line is set to record (Project page, audio)"
+    : "↻ generate and Make the audio make the lines in this voice; the build uses them.";
+}
+async function setTargetVoice(value) {
+  const field = $('#form [data-field="convert_to"]');
+  if (field) field.value = value;
+  SETTINGS.convert_to = value;
+  delete $("#targetVoice").dataset.edited;
+  await save();  // the server logs UI_TARGET_VOICE
+  await loadLines();
+  const other = LINES.filter(r => r.other_voice).length;
+  if (other) toast(`${other} lines were made in another voice: "Make them again" is above the table`, 5000);
+}
+
+// How the lines are made (copies_audio, own_audio), as on the Project page.
+function showModes() {
+  const s = n => (SETTINGS && SETTINGS[n]) || "record";
+  $("#modeCopy").value = s("copies_audio"); $("#modeOwn").value = s("own_audio");
+  $("#modeCopyBox").style.display = SETTINGS && SETTINGS.no_copies ? "none" : "";
+  $("#modeOwnBox").style.display = SETTINGS && SETTINGS.own_lines ? "" : "none";
+  const rec = recordingsUse();
+  $("#modeRec").value = rec;
+  const generates = (!(SETTINGS && SETTINGS.no_copies) && s("copies_audio") !== "record")
+    || (SETTINGS && SETTINGS.own_lines && s("own_audio") !== "record");
+  $("#modeRec").disabled = !generates;
+  $("#recNote").textContent = !generates ? "every line is set to record: its recording is used as it is"
+    : {ignore: "a line set to convert or speak is generated even when it has a recording",
+       as_is: "a line with a recording uses it as it is; the others are generated",
+       convert: "a line with a recording gets it converted into the target voice; the others are generated"}[rec];
+  const how = {
+    copy: {convert: "CosyVoice turns the game's recording of each line into the target voice: the same words, timing and acting.",
+           speak: "the stock voice says each line's words anew (CosyVoice copies it from the line's own recording), then that is turned into the target voice (▶ stock voice plays the middle step).",
+           record: "you record or upload each line; it is used as it is."},
+    own: {speak: "the stock voice says each line: CosyVoice copies the voice and acting of the line's template (▶ template), has it say the new words, then turns that into the target voice (▶ stock voice plays the middle step).",
+          convert: "you act each line yourself (a take in the takes folder, any voice); CosyVoice turns your take into the target voice.",
+          record: "you record or upload each line; it is used as it is."}};
+  const parts = [];
+  if (!(SETTINGS && SETTINGS.no_copies)) parts.push(`<div><b>Copies</b>: ${esc(how.copy[s("copies_audio")])}</div>`);
+  if (SETTINGS && SETTINGS.own_lines) parts.push(`<div><b>Own lines</b>: ${esc(how.own[s("own_audio")])}</div>`);
+  parts.push("<div>This is the <b>project default</b>. A line whose sample you picked (its <b>samples</b> button) is made from that instead; <b>use project default</b> there forgets the pick.</div>");
+  $("#modeNote").innerHTML = parts.join("");
+}
+async function setMode(name, value) {
+  const field = $(`#form [data-field="${name}"]`);
+  if (field) field.value = value;
+  SETTINGS[name] = value;
+  await save();  // the server logs UI_PROJECT_SAVE
+  await loadLines();
+}
+$("#modeCopy").onchange = () => setMode("copies_audio", $("#modeCopy").value);
+$("#modeOwn").onchange = () => setMode("own_audio", $("#modeOwn").value);
+$("#modeRec").onchange = () => setMode("recordings", $("#modeRec").value);
+
+// Lines made in another voice, or not made yet in a way that generates: one run makes them.
+function showRemake(busy, cosy) {
+  const bar = $("#remakeBar"), other = LINES.filter(r => r.other_voice);
+  const missing = LINES.filter(r => r.needs_convert && !r.other_voice);
+  const voice = LINES_INFO.target_voice || "the target voice";
+  if (!other.length && !missing.length) { bar.style.display = "none"; return; }
+  const said = [other.length ? `${other.length} lines were made in another voice (${[...new Set(other.map(r => r.made_in))].join(", ")})` : "",
+                missing.length ? `${missing.length} lines need converting (not made yet, or their chosen sample changed)` : ""].filter(Boolean);
+  bar.style.display = "";
+  bar.innerHTML = `<span>${esc(said.join(" · "))}</span><span class="spacer"></span>` +
+    (other.length ? '<button class="btn small" data-rb="show">Show them</button>' : "") +
+    (missing.length ? '<button class="btn small" data-rb="needs">Show those</button>' : "") +
+    `<button class="btn small primary" data-rb="make" ${cosy && !busy ? "" : "disabled"} title="runs Make the audio (on the Steps page): ${other.length ? "lines made in another voice are made again, " : ""}lines with no audio are made; lines in ${esc(voice)} are kept">Make them in ${esc(voice)}</button>`;
+  const show = $('[data-rb="show"]', bar);
+  if (show) show.onclick = () => { $("#fStatus").value = "other_voice"; SHOWN = 200; renderLines(); };
+  const showNeeds = $('[data-rb="needs"]', bar);
+  if (showNeeds) showNeeds.onclick = () => { $("#fStatus").value = "needs_convert"; SHOWN = 200; renderLines(); };
+  $('[data-rb="make"]', bar).onclick = () => remakeOtherVoice();
+}
+function remakeOtherVoice() {
+  showTab("steps");
+  run(["generate"], {remake_other_voice: true});
+}
+$("#targetVoice").addEventListener("input", () => { $("#targetVoice").dataset.edited = "1"; showTargetVoice(); });
+$("#targetSave").onclick = () => setTargetVoice($("#targetVoice").value.trim());
+$("#targetBrowse").onclick = async () => {
+  const input = $("#targetVoice");
+  const picked = await pick("file", input.value ? absolute(input.value) : projectDir(), "Choose the target voice clip",
+                            "One speaker, about 4-15 s of plain speech (WAV or FLAC best).");
+  if (picked) { input.value = relative(picked); input.dataset.edited = "1"; showTargetVoice(); }
+};
+$("#targetPlay").onclick = e => play("-", "voice", e.target);
+$("#normPlay").checked = localStorage.getItem("npcvoice.normPlay") === "1";
+$("#normPlay").onchange = e => localStorage.setItem("npcvoice.normPlay", e.target.checked ? "1" : "0");
+$("#auditionPlay").onclick = e => auditionClip() ? play("-", "clip", e.target, auditionClip()) : toast("choose an audition voice first");
+$("#auditionToTarget").onclick = () => {
+  const v = $("#auditionVoice").value.trim();
+  if (!v) return toast("choose an audition voice first");
+  $("#targetVoice").value = v;
+  setTargetVoice(v);
+};
+$("#auditionBrowse").onclick = async () => {
+  const input = $("#auditionVoice");
+  const picked = await pick("file", input.value ? absolute(input.value) : projectDir(), "Choose a voice clip to audition",
+                            "One speaker, about 4-15 s of plain speech (WAV or FLAC best).");
+  if (picked) input.value = relative(picked);
+};
+function play(key, which, btn, voice) {
+  const p = $("#player");
+  const id = key + which + (voice || "");
+  if (PLAYING === id && !p.paused) { p.pause(); PLAYING = null; return; }
+  const norm = $("#normPlay") && $("#normPlay").checked && (which === "yours" || which === "sample") ? "&norm=1" : "";
+  p.src = `/api/audio?which=${which}&key=${encodeURIComponent(key)}${voice ? "&voice=" + encodeURIComponent(voice) : ""}${norm}&t=${encodeURIComponent(KEY)}&n=${Date.now()}`;
+  PLAYING = id;
+  p.play().catch(e => fail(new Error("cannot play this file in the browser (" + e.message + ")")));
+}
+
+function chooseUpload(key) {
+  const input = document.createElement("input");
+  input.type = "file"; input.accept = "audio/*";
+  input.onchange = () => input.files[0] && upload(key, input.files[0], "upload").then(loadLines);
+  input.click();
+}
+async function upload(key, file, as = "") {  // as: rec or upload (one line's sample); "": into the recordings folder
+  const ext = (file.name.match(/\.([^.]+)$/) || [, ""])[1];
+  try { await api(`/api/upload?key=${encodeURIComponent(key)}&ext=${encodeURIComponent(ext)}${as ? "&as=" + as : ""}`, await file.arrayBuffer(), true); toast(`${key}: ${as ? "sample saved and chosen" : "saved"}`); }
+  catch (e) { fail(new Error(`${file.name}: ${e.message}`)); }
+}
+
+let REC = null;
+async function record(key, btn) {
+  if (REC) {  // stop
+    const r = REC; REC = null; r.recorder.stop(); return;
+  }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}}); }
+  catch (e) { return fail(new Error("no microphone: " + e.message)); }
+  const type = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus"].find(t => MediaRecorder.isTypeSupported(t)) || "";
+  const recorder = new MediaRecorder(stream, type ? {mimeType: type} : {});
+  const chunks = [];
+  recorder.ondataavailable = e => chunks.push(e.data);
+  recorder.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop());
+    btn.classList.remove("on"); btn.textContent = "● record";
+    const ext = (recorder.mimeType || type).includes("ogg") ? "ogg" : "webm";
+    await upload(key, new File([new Blob(chunks, {type: recorder.mimeType})], `${key}.${ext}`), "rec");
+    loadLines();
+  };
+  REC = {recorder};
+  recorder.start();
+  btn.classList.add("on"); btn.textContent = "■ stop";
+  toast("recording: press stop when done");
+}
+
+// drag and drop many files
+let dragDepth = 0;
+document.addEventListener("dragenter", e => { if (e.dataTransfer.types.includes("Files")) { dragDepth++; document.body.classList.add("dragging"); } });
+document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", async e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
+  if (!PROJECT) return fail(new Error("open a project first"));
+  if (!LINES.length) await loadLines();
+  const keys = new Set(LINES.map(r => r.key));
+  const files = [...e.dataTransfer.files];
+  let done = 0, skipped = [];
+  for (const f of files) {
+    const key = f.name.replace(/\.[^.]+$/, "").toUpperCase();
+    if (!keys.has(key)) { skipped.push(f.name); continue; }
+    await upload(key, f); done++;
+  }
+  toast(`${done} added` + (skipped.length ? `; ${skipped.length} match no line (${skipped.slice(0, 3).join(", ")}${skipped.length > 3 ? "…" : ""})` : ""), 6000);
+  if (!$("#lines").classList.contains("on")) showTab("lines"); else loadLines();
+});
+
+// ---------------------------------------------------------------- release
+$$("[data-folder]").forEach(b => b.onclick = () => api("/api/folder", {which: b.dataset.folder}).catch(fail));
+$("#zipBtn").onclick = async () => {
+  $("#zipNote").textContent = "zipping…";
+  try { const r = await api("/api/zip", {}); $("#zipNote").textContent = "written: " + r.file; } catch (e) { $("#zipNote").textContent = ""; fail(e); }
+};
+
+// MO2: shown when a Mod Organizer 2 instance for the game is found (the project's paths, nxm handler, instances)
+async function loadMo2() {
+  $("#mo2Ask").innerHTML = "";
+  if (!PROJECT) { $("#mo2Box").hidden = true; return; }
+  let t;
+  try { t = await api("/api/mo2"); } catch (e) { $("#mo2Box").hidden = true; return; }
+  $("#mo2Box").hidden = !t.found;
+  if (!t.found) return;
+  const btn = $("#mo2Btn"), note = $("#mo2Note");
+  btn.disabled = !t.built || t.built_into || (t.doubles && t.doubles.length > 0);
+  btn.title = `MO2: ${t.instance} (found by ${t.how}); mods folder ${t.mods}`;
+  if (!t.built) note.textContent = `MO2 found (${t.mods}). ${t.why || "Build the mod first."}`;
+  else if (t.doubles && t.doubles.length) note.textContent = `${t.dest} already has ${t.doubles[0]}` +
+    (t.doubles.length > 1 ? ` and ${t.doubles.length - 1} more` : "") + " in another folder than this build puts " +
+    "them: both copies would load. Remove or rename that mod in MO2 first, or give output_plugin another name.";
+  else if (t.built_into) note.textContent = `The build already writes into MO2's mods: ${t.dest}`;
+  else note.textContent = (t.installed ? "Updates " : "Copies the built mod to ") + t.dest +
+    (t.installed ? " in place (unchanged files are skipped)." : ".") +
+    (t.foreign && t.foreign.length ? ` That folder holds ${t.foreign.length} file(s) this build has not.` : "");
+}
+async function installMo2(confirm) {
+  const note = $("#mo2Note");
+  note.textContent = "copying…";
+  try {
+    const r = await api("/api/mo2_install", {confirm});
+    note.textContent = `Installed in ${r.dest}: ${r.copied} copied, ${r.unchanged} unchanged` +
+      (r.removed.length ? `, ${r.removed.length} old file(s) removed` : "") +
+      (r.kept.length ? `, ${r.kept.length} old plugin(s) left (remove in MO2 if unused)` : "") + ". " +
+      (r.new ? (r.mo2_running ? "In MO2: press F5 to refresh, " : "In MO2: ") +
+               "tick the mod in the left pane (keep it below the NPC's mod) and its plugin, if it has one."
+             : r.mo2_running ? "MO2 is open: press F5 if it shows the old files." : "");
+  } catch (e) {
+    if (e.status === 409 && e.message === "mo2_foreign") {
+      note.textContent = "";
+      const t = await api("/api/mo2");
+      if (await ask("#mo2Ask", `MO2's mods already has ${t.dest}, with ${t.foreign.length} file(s) this build has not ` +
+          `(e.g. ${t.foreign[0]}): it may be another mod's folder. Copy the build into it anyway? Nothing of it is removed.`,
+          "Copy into it")) return installMo2(true);
+      return loadMo2();
+    }
+    note.textContent = ""; fail(e);
+  }
+}
+$("#mo2Btn").onclick = () => installMo2(false);
+
+// ---------------------------------------------------------------- start
+(async function start() {
+  if (!KEY) { document.body.innerHTML = "<p style='padding:30px'>Open the address the server printed (it has the key in it).</p>"; return; }
+  try { SCHEMA = await api("/api/schema"); } catch (e) { return fail(e); }
+  await refreshStatus();
+  if (STATUS && STATUS.project) await loadProject();
+  renderForm();
+  const missing = STATUS && (Object.values(STATUS.tools.programs).some(p => !p.path) || !STATUS.tools.mappings.ok);
+  showTab(new URLSearchParams(location.search).get("tab") || localStorage.getItem("npcvoice.tab") ||
+          (missing ? "setup" : PROJECT ? "steps" : "project"));
+  if (STATUS && STATUS.job && STATUS.job.name) {  // the last run's log; the Steps page shows it on its cards
+    if (!$("#steps").classList.contains("on")) openConsole(true);
+    if (!POLLING) pollJob();
+  }
+  if (new URLSearchParams(location.search).get("new") === "1") newDialog();
+  setInterval(() => { if (!POLLING) refreshStatus(); }, 6000);
+})();
+</script>
+</body>
+</html>

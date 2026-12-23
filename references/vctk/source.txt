@@ -1,0 +1,18 @@
+VCTK Corpus 0.92 reference clips (CC BY 4.0)
+Source: https://datashare.ed.ac.uk/handle/10283/3443
+
+p225: English, Southern England
+File: p225.flac
+Transcript: When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow.
+
+p238: Northern Irish, Belfast
+File: p238.flac
+Transcript: I also had a lot of injuries, which did not help me.
+
+p253: Welsh, Cardiff
+File: p253.flac
+Transcript: The woman is a star who has grown to love the limelight.
+
+p294: American, San Francisco
+File: p294.flac
+Transcript: For the moment, our position remains the same.
