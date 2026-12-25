@@ -569,6 +569,39 @@ of the speech. Words in round brackets are kept unless they start with a directi
   to `speak` with nothing to say is left out (`GEN_MISSING ... reason=nothing_to_say`). Copies
   are converted from their stock recording, so for them the words only guide your recording.
 
+### Editing the whole script outside the tool
+
+To change many lines' words at once, in a spreadsheet or a text editor, or to send the script
+to a voice actor or a proofreader, export it and import it back. On the Lines tab, use the
+**Script** row's **Export…** and **Import…** buttons. From the command line:
+
+```
+python -I tools\npc_voice.py script --project my-npc.json --export my-script.csv
+python -I tools\npc_voice.py script --project my-npc.json --import my-script.csv --dry-run
+python -I tools\npc_voice.py script --project my-npc.json --import my-script.csv
+```
+
+- The file is a CSV with one row per line. Its columns are `file_key`, `kind`, `topic`, `quest`,
+  `emotion`, `text`, `spoken` and `edited`. It is UTF-8 with a BOM, so Excel shows accents
+  correctly.
+- **Change only the `spoken` column**: the words each line is said with. An empty cell puts the
+  line back to its text without directions. `[laughter]` and `[breath]` work as in ✎ words.
+- The `text` column is the subtitle. It comes from the plugins, so an import doesn't read it.
+  The import logs `SCRIPT_IMPORT_TEXT_IGNORED` for rows that change it.
+- The import reads the file however you save it: UTF-8 or Excel's plain "CSV" (Windows-1252),
+  and commas, semicolons or tabs.
+- It needs the `file_key` and `spoken` columns. You can delete other columns, and leave out rows:
+  the lines a file doesn't have stay as they are. Rows whose key isn't a line of the plan are
+  skipped (`SCRIPT_IMPORT_UNKNOWN`). A key given twice stops the import, and nothing changes.
+- An imported change is the same as a ✎ words edit: it is kept when `plan` or `spoken` runs again.
+- The page always runs a dry run first. It shows what would change and asks before it imports.
+- It logs `SCRIPT_IMPORT_EDIT key=... was=... now=...` per changed line, and
+  `SCRIPT_IMPORT_RESET key=...` per line put back to its text. Then it logs
+  `SCRIPT_IMPORT_DONE rows=N edited=E reset=R unchanged=U not_in_file=M unknown=K text_ignored=T
+  encoding=... delimiter=... dry_run=yes|no file=...`. Export logs
+  `SCRIPT_EXPORT lines=N edited=E file=...`. The page's own log lines start with `UI_`.
+- A line already made keeps its audio until it is made again: delete it (×) and generate it.
+
 ## Step 4: Fetch the stock references
 
 ```
@@ -872,6 +905,7 @@ single-purpose commands; `generate` does both and more.
 
 ```
 python -I tools\npc_voice.py plan    --project my-npc.json   lines -> voice-plan.json, voice-plan-lines.csv
+python -I tools\npc_voice.py script  --project my-npc.json --export s.csv / --import s.csv   the words, out and in
 python -I tools\npc_voice.py audio   --project my-npc.json   stock references -> work\stock, work\refs.json
 python -I tools\npc_voice.py generate --project my-npc.json  generated audio -> work\vc, work\tts
 python -I tools\npc_voice.py check   --project my-npc.json   missing, duplicate, extra files; lengths

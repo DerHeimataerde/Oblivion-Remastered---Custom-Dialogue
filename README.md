@@ -8,6 +8,9 @@ and the SyncMap files.
 It is a tool for mod authors, and it runs on your PC from a page in your browser. Players of the mods
 you make need neither the tool nor Python.
 
+**Download it from GitHub:** https://github.com/DerHeimataerde/Oblivion-Remastered---Custom-Dialogue/releases/latest (the zip under *Assets*). The source code and
+the full guide are at https://github.com/DerHeimataerde/Oblivion-Remastered---Custom-Dialogue
+
 ## What it voices
 
 - **Stock lines** that the NPC speaks: greetings, goodbyes, persuasion, barter and other services,
@@ -78,8 +81,9 @@ To play a mod made with it, players need:
 
 ## Installing
 
-1. Unzip the download anywhere, for example `D:\Modding\Custom Dialogue`. Do not unzip it into the
-   game's folder or into MO2's `mods` folder.
+1. Download the zip of the [latest release](https://github.com/DerHeimataerde/Oblivion-Remastered---Custom-Dialogue/releases/latest) and unzip it anywhere, for
+   example `D:\Modding\Custom Dialogue`. Do not unzip it into the game's folder or into MO2's `mods`
+   folder.
 2. Double-click `Start Custom Dialogue.bat`. It opens the tool's page in your browser. Keep its
    window open while you use the page; close it to stop the tool.
 3. On the **Setup** tab, choose **Portable** or **Installed** and a folder. Then press **Install

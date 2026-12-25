@@ -8,16 +8,18 @@ r"""Packages Custom Dialogue for release: the Nexus zip, the Nexus description, 
 - The Nexus zip: <out>\Custom Dialogue <version>.zip, all in one folder "Custom Dialogue\", without
   tests\ and .gitignore. The version is the VERSION file's.
 - The Nexus description: <out>\Custom Dialogue - Nexus description.txt, README.md in Nexus BBCode.
-  Links to the tool's own files (docs/GUIDE.md) point into the GitHub repo with --repo-url, else
-  name the file in the download.
+  Links to the tool's own files (docs/GUIDE.md) point into the GitHub repo (--repo-url, default
+  REPO_URL; empty: they name the file in the download).
+- The Nexus upload: the tool is downloaded from GitHub only, so Nexus gets a pointer, <out>\Custom
+  Dialogue <version> - download from GitHub.txt, and the same file zipped (Nexus takes archives).
 - The GitHub copy (default <out>\github\Custom-Dialogue): the public files with the tests, in a git
   repo of its own, without this one's history. Its old files are replaced and its .git kept, so a
   later version is a new commit on top. It is committed only with --author, so the commit carries the
   name you choose; otherwise the files are left staged.
 
 <out> is the workspace's releases\CustomDialogue when the tool sits in a mods\ folder beside one,
-else the tool's dist\ folder. Logs PACKAGE_FILES, PACKAGE_ZIP, PACKAGE_NEXUS, PACKAGE_GITHUB and
-PACKAGE_DONE. Standard library only.
+else the tool's dist\ folder. Logs PACKAGE_FILES, PACKAGE_ZIP, PACKAGE_NEXUS, PACKAGE_POINTER,
+PACKAGE_GITHUB and PACKAGE_DONE. Standard library only.
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NAME = "Custom Dialogue"
+REPO_URL = "https://github.com/DerHeimataerde/Oblivion-Remastered---Custom-Dialogue"
 PRIVATE = {"STATUS.md"}  # working notes: not in a release
 NOT_FOR_NEXUS = ("tests/", ".gitignore")
 VOICE_AUDIO = (".wav", ".flac")
@@ -238,11 +241,34 @@ def github_copy(root: Path, files: list[str], dest: Path, author: str = "") -> d
     return {"dest": dest, "changed": changed, "committed": committed}
 
 
+def pointer_text(ver: str, repo_url: str) -> str:
+    """The Nexus upload: where to get the tool (it is downloaded from GitHub only)."""
+    url = repo_url.rstrip("/")
+    return (f"{NAME} {ver}\r\n\r\n"
+            f"{NAME} is downloaded from GitHub, not from Nexus. Get the latest release here:\r\n"
+            f"  {url}/releases/latest\r\n\r\n"
+            f"Download the zip under Assets, unzip it anywhere (not into the game's folder or MO2's mods\r\n"
+            f"folder) and run \"Start {NAME}.bat\". The README there explains the setup:\r\n"
+            f"  {url}\r\n\r\n"
+            f"This file is only a pointer, not a mod: don't install it with a mod manager.\r\n")
+
+
+def make_pointer(out: Path, ver: str, repo_url: str) -> tuple[Path, Path]:
+    text = out / f"{NAME} {ver} - download from GitHub.txt"
+    text.parent.mkdir(parents=True, exist_ok=True)
+    text.write_bytes(pointer_text(ver, repo_url).encode("utf-8"))
+    zipped = text.with_suffix(".zip")
+    with zipfile.ZipFile(zipped, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(text, text.name)
+    return text, zipped
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, help="where the zip and the description go (default: see above)")
     parser.add_argument("--github", type=Path, help="the GitHub copy's folder (default <out>\\github\\Custom-Dialogue)")
-    parser.add_argument("--repo-url", default="", help="the GitHub repo's address, for the description's links")
+    parser.add_argument("--repo-url", default=REPO_URL, help="the GitHub repo's address (default %(default)s; "
+                        "empty: no links into it, no Nexus pointer)")
     parser.add_argument("--author", default="", help='commit the GitHub copy as "Name <email>"')
     args = parser.parse_args(argv)
     ver = version()
@@ -251,12 +277,17 @@ def main(argv: list[str] | None = None) -> int:
     nexus = nexus_files(files)
     print(f"PACKAGE_FILES version={ver} public={len(files)} nexus={len(nexus)} left_out={sorted(PRIVATE)}")
     zipped = make_zip(ROOT, nexus, out / f"{NAME} {ver}.zip")
-    print(f"PACKAGE_ZIP file={zipped} files={len(nexus)} bytes={zipped.stat().st_size}")
+    print(f"PACKAGE_ZIP file={zipped} files={len(nexus)} bytes={zipped.stat().st_size} for=github_release")
     description = out / f"{NAME} - Nexus description.txt"
     description.write_text(md_to_bbcode((ROOT / "README.md").read_text(encoding="utf-8"), args.repo_url),
                            encoding="utf-8")
     print(f"PACKAGE_NEXUS file={description} chars={len(description.read_text(encoding='utf-8'))}"
           f" links={'repo' if args.repo_url else 'download'}")
+    if args.repo_url:
+        text, zipped_text = make_pointer(out, ver, args.repo_url)
+        print(f"PACKAGE_POINTER file={text} zip={zipped_text} to={args.repo_url.rstrip('/')}/releases/latest")
+    else:
+        print("PACKAGE_POINTER skipped=no_repo_url")
     gh = github_copy(ROOT, files, args.github or out / "github" / "Custom-Dialogue", args.author)
     print(f"PACKAGE_GITHUB folder={gh['dest']} files={len(files)} changed={gh['changed']} "
           f"committed={gh['committed']}" + ("" if gh["committed"] or not gh["changed"] else

@@ -347,6 +347,14 @@ ul.tight { margin: 6px 0; padding-left: 20px; }
     <button class="btn small" id="auditionToTarget" title="make this the target voice (saved to the project)">Use as target</button>
     <span class="muted">a voice to try: a line's samples → audition voice speaks it in this voice.</span>
   </div>
+  <div class="toolbar voicebar" id="scriptBar">
+    <span class="vlabel"><b>Script</b></span>
+    <button class="btn small" id="scriptExport" title="every line's key, kind, topic, quest, emotion, text and the words it is said with, as a CSV file (opens in Excel, LibreOffice or Google Sheets)">Export…</button>
+    <button class="btn small" id="scriptImport" title="read an edited script back: its spoken column becomes each line's words to say (✎ words)">Import…</button>
+    <input type="file" id="scriptFile" accept=".csv,.tsv,.txt" hidden>
+    <span class="muted" id="scriptNote">edit every line's words outside, in a spreadsheet: change the <b>spoken</b> column only (the text is the subtitle, from the plugins); an empty cell puts the line back to its text without directions.</span>
+  </div>
+  <div id="scriptAsk"></div>
   <div class="toolbar">
     <input type="text" id="search" placeholder="Search text, key or topic">
     <select id="fKind"><option value="">copies and own lines</option><option value="copy">copies</option><option value="own">own lines</option></select>
@@ -1383,6 +1391,45 @@ function editWords(key) {
 ["#search", "#fKind", "#fStatus"].forEach(s => $(s).addEventListener("input", () => { SHOWN = 200; renderLines(); }));
 $("#moreLines").onclick = () => { SHOWN += 300; renderLines(); };
 $("#reloadLines").onclick = loadLines;
+
+// The script: every line's words out to a CSV (Export) and an edited one's spoken column back in (Import).
+$("#scriptExport").onclick = async () => {
+  if (!PROJECT) return toast("open a project first");
+  try {
+    const r = await fetch("/api/script", {headers: {"X-Token": KEY}});
+    if (!r.ok) { const d = await r.json().catch(() => ({error: r.statusText})); throw new Error(d.error || r.statusText); }
+    const name = decodeURIComponent(r.headers.get("X-File-Name") || "script.csv");
+    const url = URL.createObjectURL(await r.blob()), a = document.createElement("a");
+    a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    $("#scriptNote").textContent = `exported ${r.headers.get("X-Lines")} lines as "${name}" (your browser's downloads). Edit the spoken column, save it as CSV, then Import it.`;
+  } catch (e) { fail(e); }
+};
+$("#scriptImport").onclick = () => { if (!PROJECT) return toast("open a project first"); $("#scriptFile").value = ""; $("#scriptFile").click(); };
+function scriptSummary(r) {
+  const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  let s = `${n(r.edited.length, "line gets", "lines get")} new words, ${n(r.reset.length, "goes", "go")} back to the text without directions, ${r.unchanged} unchanged`;
+  if (r.not_in_file) s += `, ${n(r.not_in_file, "line", "lines")} not in the file (left as they are)`;
+  if (r.unknown.length) s += `; ${n(r.unknown.length, "row", "rows")} skipped: not lines of this plan (${r.unknown.slice(0, 3).join(", ")}${r.unknown.length > 3 ? ", …" : ""})`;
+  s += ".";
+  if (r.text_ignored.length) s += ` ${n(r.text_ignored.length, "row changes", "rows change")} the text column: that is the subtitle, from the plugins, so only spoken is read.`;
+  return s;
+}
+$("#scriptFile").onchange = async () => {
+  const file = $("#scriptFile").files[0];
+  if (!file) return;
+  const data = await file.arrayBuffer(), q = "name=" + encodeURIComponent(file.name);
+  let r;
+  try { r = await api("/api/script?dry=1&" + q, data, true); } catch (e) { return fail(e); }
+  if (!r.edited.length && !r.reset.length) { $("#scriptNote").textContent = `${file.name}: nothing to change. ${scriptSummary(r)}`; return; }
+  const first = r.edited.slice(0, 2).map(e => `${e.key}: "${e.now}"`).join("; ");
+  if (!await ask("#scriptAsk", `${file.name}: ${scriptSummary(r)}${first ? ` For example ${first}.` : ""} Import it?`, "Import")) {
+    $("#scriptNote").textContent = `${file.name}: not imported.`; return;
+  }
+  try { r = await api("/api/script?" + q, data, true); } catch (e) { return fail(e); }
+  $("#scriptNote").textContent = `imported ${file.name}: ${scriptSummary(r)} Lines made before keep their audio until they are made again.`;
+  await loadLines();
+};
 
 let PLAYING = null;
 

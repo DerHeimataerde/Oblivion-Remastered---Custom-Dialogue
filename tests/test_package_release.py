@@ -79,6 +79,17 @@ class FilesTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 pr.github_copy(root, files, root / "inside")
 
+    def test_the_nexus_upload_is_a_pointer_to_the_github_release(self):
+        with tempfile.TemporaryDirectory() as temp:
+            text, zipped = pr.make_pointer(Path(temp), "1.2.3", "https://github.com/someone/Tool/")
+            self.assertEqual(text.name, "Custom Dialogue 1.2.3 - download from GitHub.txt")
+            body = text.read_text(encoding="utf-8")
+            self.assertIn("https://github.com/someone/Tool/releases/latest", body)
+            self.assertIn("not a mod", body)
+            self.assertEqual(zipfile.ZipFile(zipped).namelist(), [text.name])
+        readme = pr.md_to_bbcode((pr.ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn(f"[url]{pr.REPO_URL}/releases/latest[/url]", readme)  # the description links the download
+
     def test_the_zip_has_one_top_folder(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

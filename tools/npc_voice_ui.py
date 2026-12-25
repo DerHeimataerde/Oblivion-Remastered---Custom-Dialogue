@@ -1406,6 +1406,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(review_report(self._project()))
         if route == "/api/lines":
             return self._json(lines_report(self._project()))
+        if route == "/api/script":  # the script as CSV, to edit outside (Export on the Lines page)
+            project = self._project()
+            data, counts = nv.script_csv(project_args(project, "spoken").plan)
+            name = f"{project.stem} - script.csv"
+            log(f"UI_SCRIPT_EXPORT lines={counts['lines']} edited={counts['edited']} name={name!r}")
+            return self._send(200, data, "text/csv; charset=utf-8",
+                              {"X-File-Name": urllib.parse.quote(name), "X-Lines": str(counts["lines"])})
         if route == "/api/audio":
             file = audio_file(self._project(), one("key"), one("which", "yours"), one("voice"))
             if not file or not file.is_file():
@@ -1446,6 +1453,13 @@ class Handler(BaseHTTPRequestHandler):
             dest = save_sample(self._project(), q["key"][0], q["ext"][0], self._body(), kind) if kind else \
                 save_upload(self._project(), q["key"][0], q["ext"][0], self._body())
             return self._json({"file": str(dest)})
+        if route == "/api/script":  # an edited script (raw CSV): its spoken column read back; dry=1 changes nothing
+            dry = (q.get("dry") or [""])[0] == "1"
+            name = (q.get("name") or ["script"])[0]
+            result = nv.import_script(project_args(self._project(), "spoken").plan, self._body(), dry)
+            for line in nv.script_import_log(result, name, each=not dry):
+                log("UI_" + line)
+            return self._json(result)
         body = json.loads(self._body() or b"{}")
         if route == "/api/clean":  # {key, sample}: a cleaned-up copy of the sample, clean-<sample>
             info = line_files(self._project())

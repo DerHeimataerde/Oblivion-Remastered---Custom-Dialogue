@@ -21,6 +21,8 @@ Commands (each logs what it did; see the *_DONE lines). docs/GUIDE.md has the wa
           script: one row per audio file to supply)
   spoken  the words each line is said with: its text without stage directions (*LAUGH*,
           [Gasp!]): a laugh or a breath for CosyVoice where one stood -> <plan>-spoken.json
+  script  --export FILE: every line's text and spoken words as a CSV, to edit outside (e.g. in a
+          spreadsheet); --import FILE: its spoken column read back (--dry-run: only say what changes)
   esp     write the add-on plugin from the plan (nothing when there are no copies), or with
           copies_plugin npc the NPC's plugin with the copies added
   audio   pull and decode each line's stock recording (loudness and length references; vc/tts input)
@@ -1451,6 +1453,149 @@ def spoken(args: argparse.Namespace) -> int:
     print(f"SPOKEN_DONE lines={sum(1 for _ in plan_lines(the_plan))} cleaned={counts['cleaned']} "
           f"edited={counts['edited']} text_changed={counts['text_changed']} "
           f"nothing_to_say={counts['nothing_to_say']} file={path}", flush=True)
+    return 0
+
+
+# ---------------------------------------------------------------- the script: every line's words, out and back in
+# (the user, 2026-12-24: the whole script exported, edited outside, e.g. in a spreadsheet, and imported).
+# Only the spoken column is read back: a line's text is its subtitle, which comes from the plugins.
+
+SCRIPT_COLUMNS = ["file_key", "kind", "topic", "quest", "emotion", "text", "spoken", "edited"]
+
+
+def script_csv(plan_path: Path) -> tuple[bytes, dict[str, int]]:
+    """The script as CSV (UTF-8 with a BOM, so Excel reads accents): one row per line, its text and
+    the words it is said with (spoken). Returns (the file's bytes, {lines, edited})."""
+    import csv
+    import io
+
+    if not Path(plan_path).is_file():
+        raise CopyError(f"no plan yet ({plan_path}): run the Plan step first")
+    the_plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
+    entries = spoken_entries(the_plan, load_spoken(plan_path))
+    handle = io.StringIO()
+    writer = csv.writer(handle)
+    writer.writerow(SCRIPT_COLUMNS)
+    counts = {"lines": 0, "edited": 0}
+    for entry, response in plan_lines(the_plan):
+        key, text = response["key"], response.get("text", "")
+        e = entries.get(key)
+        kind = entry.get("kind", "copy")
+        writer.writerow([key, kind, entry.get("topic", ""),
+                         entry.get("source_quest", "") if kind == "copy" else entry.get("quest", ""),
+                         response.get("emotion", ""), text, e["spoken"] if e else text,
+                         "yes" if e and e["edited"] else ""])
+        counts["lines"] += 1
+        counts["edited"] += bool(e and e["edited"])
+    return handle.getvalue().encode("utf-8-sig"), counts
+
+
+def read_script(data: bytes) -> tuple[list[dict[str, str]], str, str]:
+    """An edited script's rows ({column: cell}, column names in lower case), its encoding and its
+    delimiter. UTF-8 (with or without a BOM), else Windows-1252 (Excel's plain "CSV"); comma,
+    semicolon (Excel in many countries) or tab. Needs the header row with file_key and spoken."""
+    import csv
+    import io
+
+    try:
+        text, encoding = data.decode("utf-8-sig"), "utf-8"
+    except UnicodeDecodeError:
+        text, encoding = data.decode("cp1252", errors="replace"), "cp1252"
+    lines = text.splitlines()
+    first = lines[0] if lines else ""
+    for delimiter in (",", ";", "\t"):
+        header = [c.strip().lower() for c in next(csv.reader([first], delimiter=delimiter), [])]
+        if {"file_key", "spoken"} <= set(header):
+            break
+    else:
+        raise CopyError("not a script: its first row must name the columns, with file_key and spoken (as the "
+                        "export writes them)")
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    next(reader)
+    rows = [dict(zip(header, cells)) for cells in reader if any(c.strip() for c in cells)]
+    return rows, encoding, {"\t": "tab"}.get(delimiter, delimiter)
+
+
+def import_script(plan_path: Path, data: bytes, dry_run: bool = False) -> dict[str, Any]:
+    """An edited script's spoken column read back into the spoken-text file, as one edit each (the
+    Lines page's ✎ words): a cell that is the line's text without its directions, or empty, puts the
+    line back to that. Rows of keys the plan doesn't have are skipped; lines the file lacks are left as
+    they are; a changed text column is ignored (the subtitle comes from the plugins). Nothing is
+    written on a dry run, or when nothing changes. Raises CopyError for a key given twice."""
+    if not Path(plan_path).is_file():
+        raise CopyError(f"no plan yet ({plan_path}): run the Plan step first")
+    the_plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
+    texts = {r["key"]: r.get("text", "") for _, r in plan_lines(the_plan)}
+    rows, encoding, delimiter = read_script(data)
+    saved = load_spoken(plan_path)
+    entries = spoken_entries(the_plan, saved)
+    squash = lambda s: re.sub(r"\s+", " ", s or "").strip()  # noqa: E731
+    out: dict[str, Any] = {"rows": len(rows), "edited": [], "reset": [], "unchanged": 0, "unknown": [],
+                           "text_ignored": [], "encoding": encoding, "delimiter": delimiter, "dry_run": dry_run}
+    seen: dict[str, int] = {}
+    for number, row in enumerate(rows, 2):  # row 1 is the header
+        key = squash(row.get("file_key")).upper()
+        if key not in texts:
+            out["unknown"].append(key or f"(row {number}: no file_key)")
+            continue
+        if key in seen:
+            raise CopyError(f"{key} is in the file twice (rows {seen[key]} and {number}): keep one of them")
+        seen[key] = number
+        text, said = texts[key], squash(row.get("spoken"))
+        if "text" in row and squash(row["text"]) != squash(text):
+            out["text_ignored"].append(key)
+        current = entries[key]["spoken"] if key in entries else text
+        default = clean_spoken(text)[0]
+        # spaces don't count: a stock text's "news?  Dar-Ma's" comes back from the file as it went out
+        if said == squash(current) or (not said and squash(current) == squash(default)):
+            out["unchanged"] += 1
+        elif not said or said == squash(default):
+            saved.pop(key, None)
+            out["reset"].append({"key": key, "was": current, "now": default})
+        else:
+            saved[key] = {"text": text, "spoken": said, "edited": True}
+            out["edited"].append({"key": key, "was": current, "now": said})
+    out["not_in_file"] = len(texts) - len(seen)
+    if not dry_run and (out["edited"] or out["reset"]):
+        write_spoken(plan_path, the_plan, spoken_entries(the_plan, saved))
+    return out
+
+
+def script_import_log(result: dict[str, Any], source: str, each: bool = True) -> list[str]:
+    """The log lines of an import (each: one per changed line too)."""
+    lines = []
+    if each:
+        lines += [f"SCRIPT_IMPORT_EDIT key={e['key']} was={e['was']!r} now={e['now']!r}" for e in result["edited"]]
+        lines += [f"SCRIPT_IMPORT_RESET key={e['key']} now={e['now']!r} (back to its text without directions)"
+                  for e in result["reset"]]
+    if result["unknown"]:
+        lines.append(f"SCRIPT_IMPORT_UNKNOWN rows={len(result['unknown'])} keys={','.join(result['unknown'][:8])} "
+                     f"(not lines of this plan: skipped)")
+    if result["text_ignored"]:
+        lines.append(f"SCRIPT_IMPORT_TEXT_IGNORED rows={len(result['text_ignored'])} "
+                     f"keys={','.join(result['text_ignored'][:8])} (the text column is the subtitle, which comes "
+                     f"from the plugins: only the spoken column is read)")
+    lines.append(f"SCRIPT_IMPORT_DONE rows={result['rows']} edited={len(result['edited'])} "
+                 f"reset={len(result['reset'])} unchanged={result['unchanged']} not_in_file={result['not_in_file']} "
+                 f"unknown={len(result['unknown'])} text_ignored={len(result['text_ignored'])} "
+                 f"encoding={result['encoding']} delimiter={result['delimiter']!r} "
+                 f"dry_run={'yes' if result['dry_run'] else 'no'} file={source}")
+    return lines
+
+
+def script(args: argparse.Namespace) -> int:
+    """Export the script (every line's text and words to say) to a CSV, or import an edited one."""
+    if bool(args.export_to) == bool(args.import_from):
+        raise CopyError("script needs one of --export FILE or --import FILE")
+    if args.export_to:
+        data, counts = script_csv(args.plan)
+        Path(args.export_to).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.export_to).write_bytes(data)
+        print(f"SCRIPT_EXPORT lines={counts['lines']} edited={counts['edited']} file={args.export_to}", flush=True)
+        return 0
+    result = import_script(args.plan, Path(args.import_from).read_bytes(), args.dry_run)
+    for line in script_import_log(result, str(args.import_from)):
+        print(line, flush=True)
     return 0
 
 
@@ -3278,6 +3423,7 @@ REQUIRED = {
     "lipsync": ["plan", "work_dir", "audio_dir", "game_paks", "pak", "retoc", "repak", "vgmstream", "ffmpeg"],
     "check": ["plan", "audio_dir"],
     "spoken": ["plan"],
+    "script": ["plan"],
     "sample": ["plan", "work_dir", "cosyvoice_root", "model_dir"],
     "assets": ["plan", "work_dir", "audio_dir", "mod_dir", "game_paks", "pak", "uassetgui", "retoc", "repak",
                "ffmpeg"],
@@ -3390,6 +3536,12 @@ def build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argument
 
     command("spoken", "the words each line is said with: its text without stage directions (a laugh or a "
                       "breath for CosyVoice where one stood); keeps the Lines page's edits")
+
+    s = command("script", "export every line's text and spoken words to a CSV, or import an edited one's "
+                          "spoken column (the text column is the subtitle, from the plugins: not read back)")
+    s.add_argument("--export", dest="export_to", type=Path, help="write the script to this CSV file")
+    s.add_argument("--import", dest="import_from", type=Path, help="read an edited script's spoken column")
+    s.add_argument("--dry-run", action="store_true", help="with --import: say what would change, change nothing")
 
     e = command("esp", "write the add-on plugin from the plan (copies_plugin npc: the NPC's plugin with the "
                        "copies added)")
@@ -3607,7 +3759,7 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         subs[args.command].error("missing " + ", ".join("--" + m.replace("_", "-") for m in missing)
                                  + " (on the command line or in the project file)")
-    handlers = {"plan": plan, "spoken": spoken, "sample": make_samples, "esp": build_esp, "audio": audio, "vc": vc, "tts": tts, "generate": generate,
+    handlers = {"plan": plan, "spoken": spoken, "script": script, "sample": make_samples, "esp": build_esp, "audio": audio, "vc": vc, "tts": tts, "generate": generate,
                 "lipsync": lipsync,
                 "check": check, "assets": assets, "build": build}
     try:

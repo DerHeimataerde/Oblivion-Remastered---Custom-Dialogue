@@ -353,6 +353,66 @@ class SpokenTextTests(unittest.TestCase):
             self.assertTrue(csv_rows[0].endswith(",spoken"))
             self.assertTrue(csv_rows[3].endswith(",\"Oh, thank you!\""), csv_rows[3])
 
+    def test_the_script_goes_out_and_its_spoken_column_comes_back(self):
+        import csv
+        with tempfile.TemporaryDirectory() as temp:
+            plan = Path(temp) / "voice-plan.json"
+            plan.write_text(json.dumps(self.PLAN), encoding="utf-8")
+            nvc.set_spoken(plan, "OWN_000A02_1", "Hello there.")
+            data, counts = nvc.script_csv(plan)
+            self.assertEqual(counts, {"lines": 4, "edited": 1})
+            self.assertTrue(data.startswith(b"\xef\xbb\xbf"))  # a BOM: Excel reads it as UTF-8
+            rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
+            self.assertEqual(list(rows[0]), nvc.SCRIPT_COLUMNS)
+            by_key = {r["file_key"]: r for r in rows}
+            self.assertEqual(by_key["000801_1"]["spoken"], "[breath] What's going on?")
+            self.assertEqual((by_key["OWN_000A02_1"]["spoken"], by_key["OWN_000A02_1"]["edited"]),
+                             ("Hello there.", "yes"))
+            self.assertEqual((by_key["OWN_000A01_1"]["kind"], by_key["OWN_000A01_1"]["quest"]), ("own", "Q"))
+            # edited outside: Excel's semicolons and Windows-1252, a new line, a reset, a text change, a stray row
+            by_key["000801_1"]["spoken"] = "[breath] What’s happening?"
+            by_key["OWN_000A02_1"]["spoken"] = ""  # empty: back to the text
+            by_key["OWN_000A01_1"]["text"] = "Changed subtitle"
+            out = io.StringIO()
+            writer = csv.DictWriter(out, nvc.SCRIPT_COLUMNS, delimiter=";")
+            writer.writeheader()
+            writer.writerows(list(by_key.values()) + [dict(by_key["000801_2"], file_key="NOPE_1")])
+            edited = out.getvalue().encode("cp1252")
+            dry = nvc.import_script(plan, edited, dry_run=True)
+            self.assertEqual((dry["encoding"], dry["delimiter"]), ("cp1252", ";"))
+            self.assertEqual(dry["edited"], [{"key": "000801_1", "was": "[breath] What's going on?",
+                                              "now": "[breath] What’s happening?"}])
+            self.assertEqual([e["key"] for e in dry["reset"]], ["OWN_000A02_1"])
+            self.assertEqual((dry["unchanged"], dry["unknown"], dry["text_ignored"], dry["not_in_file"]),
+                             (2, ["NOPE_1"], ["OWN_000A01_1"], 0))
+            self.assertEqual(nvc.spoken_texts(plan, self.PLAN)["OWN_000A02_1"], "Hello there.")  # dry: unchanged
+            result = nvc.import_script(plan, edited)
+            said = nvc.spoken_texts(plan, self.PLAN)
+            self.assertEqual(said["000801_1"], "[breath] What’s happening?")
+            self.assertEqual(said["OWN_000A02_1"], "Hello (not to be confused).")
+            self.assertEqual(said["OWN_000A01_1"], "Oh, thank you!")  # the text column is not read
+            log = nvc.script_import_log(result, "edited.csv")
+            self.assertIn("SCRIPT_IMPORT_EDIT key=000801_1 was=\"[breath] What's going on?\" "
+                          "now='[breath] What’s happening?'", log)
+            self.assertIn("SCRIPT_IMPORT_RESET key=OWN_000A02_1 now='Hello (not to be confused).' (back to its "
+                          "text without directions)", log)
+            self.assertEqual(log[-1], "SCRIPT_IMPORT_DONE rows=5 edited=1 reset=1 unchanged=2 not_in_file=0 "
+                                      "unknown=1 text_ignored=1 encoding=cp1252 delimiter=';' dry_run=no "
+                                      "file=edited.csv")
+            again = nvc.import_script(plan, nvc.script_csv(plan)[0])  # its own export changes nothing
+            self.assertEqual((again["edited"], again["reset"], again["unchanged"]), ([], [], 4))
+            partial = "file_key,spoken\r\n000801_2,Ahem.\r\n".encode("utf-8")  # two columns, one line
+            self.assertEqual(nvc.import_script(plan, partial)["not_in_file"], 3)
+            self.assertEqual(nvc.spoken_texts(plan, self.PLAN)["000801_2"], "Ahem.")
+            with self.assertRaisesRegex(nvc.CopyError, "twice"):
+                nvc.import_script(plan, b"file_key,spoken\n000801_1,a\n000801_1,b\n")
+            with self.assertRaisesRegex(nvc.CopyError, "not a script"):
+                nvc.import_script(plan, b"key,words\n000801_1,a\n")
+            spaced = json.loads(json.dumps(self.PLAN))  # stock texts have two spaces after a full stop
+            spaced["copies"][0]["responses"][1]["text"] = "Bad news?  Dar-Ma's daughter. "
+            plan.write_text(json.dumps(spaced), encoding="utf-8")
+            self.assertEqual(nvc.import_script(plan, nvc.script_csv(plan)[0], dry_run=True)["edited"], [])
+
     def test_generate_speaks_the_words_and_skips_a_line_with_none(self):
         args = argparse.Namespace(copies_audio="convert", own_audio="speak", work_dir=Path("W"))
         said = {"000801_1": "[breath] What's going on?", "000801_2": "", "OWN_000A01_1": "",

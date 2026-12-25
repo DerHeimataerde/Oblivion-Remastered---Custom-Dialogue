@@ -565,6 +565,35 @@ class UiServerTests(unittest.TestCase):
         self.assertEqual(rows["000802_1"]["file"], "")
         self.assertEqual(rows["OWN_03B673_1"]["stock_line"], "00015E0A_1")
 
+    def test_the_script_exports_and_an_edited_one_imports_after_a_dry_run(self):
+        out = io.StringIO()
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=30)
+        with contextlib.redirect_stdout(out):
+            conn.request("GET", "/api/script", headers={"X-Token": "test-key", "Host": "127.0.0.1"})
+            r = conn.getresponse()
+            data = r.read()
+        conn.close()
+        self.assertEqual(r.status, 200)
+        self.assertEqual((r.getheader("X-File-Name"), r.getheader("X-Lines")), ("my-npc%20-%20script.csv", "3"))
+        text = data.decode("utf-8-sig")
+        self.assertIn("000802_1,copy,GOODBYE,Generic,,Farewell,Farewell,", text)
+        edited = text.replace("Farewell,Farewell,", "Farewell,Farewell then.,").encode("utf-8")
+        with contextlib.redirect_stdout(out):
+            status, dry = self.call("POST", "/api/script?dry=1&name=mine.csv", edited, raw=True)
+            self.assertEqual((status, [e["key"] for e in dry["edited"]], dry["dry_run"]), (200, ["000802_1"], True))
+            self.assertNotIn("000802_1", nvc.load_spoken(self.root / "voice-plan.json"))
+            status, done = self.call("POST", "/api/script?name=mine.csv", edited, raw=True)
+        self.assertEqual(status, 200, done)
+        self.assertEqual(nvc.load_spoken(self.root / "voice-plan.json")["000802_1"]["spoken"], "Farewell then.")
+        log = out.getvalue()
+        self.assertIn("UI_SCRIPT_EXPORT lines=3 edited=0", log)
+        self.assertIn("dry_run=yes file=mine.csv", log)
+        self.assertNotIn("UI_SCRIPT_IMPORT_EDIT", log.split("dry_run=yes")[0])  # a dry run logs no line by line
+        self.assertIn("UI_SCRIPT_IMPORT_EDIT key=000802_1 was='Farewell' now='Farewell then.'", log)
+        self.assertEqual(self.call("POST", "/api/script", b"nonsense", raw=True)[0], 400)
+        with contextlib.redirect_stdout(io.StringIO()):
+            nvc.set_spoken(self.root / "voice-plan.json", "000802_1", None)  # as it was, for the other tests
+
     def test_upload_keeps_the_old_file_aside(self):
         _wav(self.root / "recordings" / "000802_1.mp3", 0.1)  # not really an mp3: only its name matters
         status, out = self.call("POST", "/api/upload?key=000802_1&ext=wav", _wav(self.root / "x.wav", 0.2).read_bytes(),
