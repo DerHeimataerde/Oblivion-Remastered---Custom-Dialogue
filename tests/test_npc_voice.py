@@ -497,7 +497,7 @@ class LineVoiceTests(unittest.TestCase):
             def run(*extra):
                 parser, _ = nvc.build_parser()
                 args = parser.parse_args(["generate", "--plan", str(plan), "--work-dir", str(work), "--own-audio",
-                                          "speak", "--convert-to", str(new), *extra])
+                                          "convert", "--convert-to", str(new), *extra])  # (own-source stockvoice)
                 args.argv = []
                 fake = mock.Mock(load_runtime=mock.Mock(return_value=(None, None, None)))
                 out = io.StringIO()
@@ -529,6 +529,119 @@ class LineVoiceTests(unittest.TestCase):
             self.assertIsNone(nvc.parse_converted("voice-ex02"))
             self.assertEqual(nvc.converted_name("rec-20261223-101500", Path("my voice.wav")),
                              "conv-rec-20261223-101500-to-my_voice")
+
+    def test_the_stock_voice_as_target_says_the_modded_lines_and_converts_nothing(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            work = root / "work"
+            work.mkdir()
+            (work / "refs.json").write_text('{"references": {}, "assignments": {}}', encoding="utf-8")
+            plan = root / "plan.json"
+            plan.write_text(json.dumps({"copies": [], "own": [
+                {"kind": "own", "topic": "GREETING", "quest": "Q", "template_info": "00015E0A",
+                 "responses": [{"key": "OWN_000001_1", "n": 1, "text": "Hello there."}]}]}), encoding="utf-8")
+            made = []
+
+            def stock_voice(_cb, _model, _torch, _ta, _refs, key, _text, work_dir):
+                made.append(key)
+                dest = nvc.sample_dir(work_dir, key) / "stockvoice.wav"
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(b"the stock voice")
+                return 1, 1.5, {"reference": "00015E0A_1"}
+
+            def run(*extra):
+                parser, _ = nvc.build_parser()
+                args = parser.parse_args(["generate", "--plan", str(plan), "--work-dir", str(work), "--own-audio",
+                                          "speak", "--target-voice", "stock", *extra])  # no --convert-to needed
+                args.argv = []
+                fake = mock.Mock(load_runtime=mock.Mock(return_value=(None, None, None)))
+                out = io.StringIO()
+                with mock.patch.dict(sys.modules, {"cosyvoice_batch": fake}), \
+                        mock.patch.object(nvc, "make_stock_voice", stock_voice), \
+                        mock.patch.object(nvc, "convert_file", side_effect=AssertionError("converted")), \
+                        mock.patch.object(nvc, "cosyvoice_python_needed", return_value=None), \
+                        contextlib.redirect_stdout(out):
+                    nvc.generate(args)
+                return out.getvalue(), args
+
+            log, args = run()
+            self.assertIn("GEN_TARGET voice=stock", log)
+            self.assertIn("GEN_OK key=OWN_000001_1 kind=own mode=speak source=stockvoice converted=no", log)
+            self.assertEqual(made, ["OWN_000001_1"])
+            # the stock voice's sample is the line's audio; no voice record is written for it
+            sample = nvc.sample_dir(work, "OWN_000001_1") / "stockvoice.wav"
+            self.assertEqual(nvc.line_inputs(args, json.loads(plan.read_text(encoding="utf-8")))[0],
+                             {"OWN_000001_1": sample})
+            self.assertNotIn("OWN_000001_1", nvc.line_voices(work))
+            self.assertIn("GEN_DONE converted=0 spoken=0 kept=1", run()[0])  # made: kept
+            self.assertEqual(made, ["OWN_000001_1"])
+
+    def test_speak_has_the_target_voice_say_it_and_a_source_voice_is_said_then_converted(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            work = root / "work"
+            work.mkdir()  # no refs.json: neither the target voice nor a source voice needs the stock references
+            plan = root / "plan.json"
+            plan.write_text(json.dumps({"copies": [], "own": [
+                {"kind": "own", "topic": "GREETING", "quest": "Q", "template_info": "00015E0A",
+                 "responses": [{"key": "OWN_000001_1", "n": 1, "text": "Hello there."}]}]}), encoding="utf-8")
+            target, other, source = root / "target.wav", root / "other.wav", root / "source.wav"
+            for clip in (target, other, source):
+                clip.write_bytes(b"RIFF " + clip.stem.encode())
+            said = []
+
+            def in_voice(entry, _model, _torch, _ta, clip, dest):  # CosyVoice's text to speech, in clip's voice
+                said.append((entry["voice_key"], clip.stem))
+                dest.write_bytes(b"said by " + clip.stem.encode())
+                return 1.0
+
+            def convert(_model, _torch, _ta, source_file, voice, dest, trim):
+                dest.write_bytes(b"converted " + Path(source_file).read_bytes() + b" into " + voice.stem.encode())
+                return 1.0
+
+            def run(*extra, voice=target):
+                parser, _ = nvc.build_parser()
+                args = parser.parse_args(["generate", "--plan", str(plan), "--work-dir", str(work),
+                                          "--convert-to", str(voice), *extra])
+                args.argv = []
+                fake = mock.Mock(load_runtime=mock.Mock(return_value=(None, None, None)), write_in_voice=in_voice)
+                out = io.StringIO()
+                with mock.patch.dict(sys.modules, {"cosyvoice_batch": fake}), \
+                        mock.patch.object(nvc, "convert_file", convert), \
+                        mock.patch.object(nvc, "cosyvoice_python_needed", return_value=None), \
+                        contextlib.redirect_stdout(out):
+                    nvc.generate(args)
+                return out.getvalue()
+
+            line = work / "tts" / "OWN_000001_1.wav"
+            log = run("--own-audio", "speak")
+            self.assertIn("GEN_OK key=OWN_000001_1 kind=own mode=speak source=target voice=target reused=no", log)
+            self.assertIn("kept_as=voice-target", log)
+            self.assertEqual((said, line.read_bytes()), ([("OWN_000001_1", "target")], b"said by target"))
+            kept = nvc.sample_dir(work, "OWN_000001_1") / "voice-target.wav"
+            self.assertTrue(os.path.samefile(kept, line))  # the speech is the line's voice-target sample too
+            self.assertEqual(nvc.line_voices(work)["OWN_000001_1"]["source"], "target")
+            self.assertIn("GEN_DONE converted=0 spoken=0 kept=1", run("--own-audio", "speak"))  # made: kept
+            # another target voice: the line is the old voice's, made again only when asked (as a conversion is)
+            log = run("--own-audio", "speak", voice=other)
+            self.assertIn("GEN_OTHER_VOICE lines=1 voice=other remake=no", log)
+            self.assertNotIn("GEN_SAMPLE_CHANGED", log)
+            log = run("--own-audio", "speak", "--remake-other-voice", voice=other)
+            self.assertIn("source=target voice=other reused=no", log)
+            self.assertEqual(line.read_bytes(), b"said by other")
+            # convert from a source voice: the clip says it (kept as its voice-source sample), then converted
+            said.clear()
+            log = run("--own-audio", "convert", "--own-source", "voice", "--source-voice", str(source))
+            self.assertIn("SAMPLE_OK key=OWN_000001_1 name=voice-source", log)
+            self.assertIn("mode=convert source=voice sample=voice-source", log)
+            self.assertIn("kept_as=conv-voice-source-to-target", log)
+            self.assertEqual(said, [("OWN_000001_1", "source")])
+            self.assertEqual(line.read_bytes(), b"converted said by source into target")
+            # the stock voice needs the stock references, and says so
+            with self.assertRaisesRegex(nvc.CopyError, "Fetch the stock references"):
+                run("--own-audio", "convert", "--own-source", "stockvoice", "--force")
 
 
 def _tone_wav(path: Path, parts, rate: int = 24000) -> Path:
@@ -659,7 +772,7 @@ class LineSampleTests(unittest.TestCase):
             "own": [{"kind": "own", "topic": "GREETING", "template_info": "00015E0A",
                      "responses": [{"key": "OWN_000A01_1", "n": 1, "text": "Hello, friend."}]}]}
 
-    def project(self, root: Path, copies="convert", own="speak"):
+    def project(self, root: Path, copies="convert", own="convert"):  # own convert: from the stock voice
         from unittest import mock
         work = root / "work"
         (work / "stock").mkdir(parents=True)
@@ -690,7 +803,7 @@ class LineSampleTests(unittest.TestCase):
                 (own / name).write_bytes(b"RIFF " + name.encode())
             self.assertEqual(sorted(nvc.line_samples(args, the_plan)["OWN_000A01_1"]),
                              ["rec-20261223-101500", "stockvoice", "voice-ex04"])
-            # no choice: the kind's way (own speak -> the stock voice's sample, kept, then converted)
+            # no choice: the kind's way (own convert from stockvoice -> the stock voice's sample, then converted)
             jobs = {j["key"]: j for j in nvc.generation_jobs(the_plan, args, set(), {}, None, {},
                                                              nvc.line_samples(args, the_plan))}
             self.assertEqual((jobs["OWN_000A01_1"]["source"], jobs["OWN_000A01_1"]["sample_path"]),

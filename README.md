@@ -13,10 +13,10 @@ the full guide are at https://github.com/DerHeimataerde/Oblivion-Remastered---Cu
 
 ## What it voices
 
-- **Stock lines** that the NPC speaks: greetings, goodbyes, persuasion, barter and other services,
+- **Game Dialogue**: the stock lines the NPC speaks: greetings, goodbyes, persuasion, barter and other services,
   rumors, and combat and crime barks. The tool copies them for your NPC alone, so every other NPC of
   the same race and sex keeps the stock voice.
-- **The NPC's own lines**: the new dialogue in the mod that adds them, such as a follower's talk.
+- **Modded Dialogue**: the NPC's own lines, the new dialogue in the mod that adds them, such as a follower's talk.
   Those lines are voiced in place, and the NPC's mod is not changed.
 
 Your NPC can be from a mod, or a stock NPC from `Oblivion.esm`.
@@ -31,10 +31,12 @@ Your NPC can be from a mod, or a stock NPC from `Oblivion.esm`.
 - **Makes the audio** in the way you choose for each kind of line:
   - **Record**: your own recordings, from any program. You can also record lines and drop files
     into the page.
-  - **Convert**: CosyVoice 3 turns a recording into the target voice, keeping its words, timing and
-    acting. The recording can be the game's own line, your take or an upload.
-  - **Speak**: for the NPC's own lines, CosyVoice speaks the text in the emotion and pace of a stock
-    line, then converts it into the target voice.
+  - **Speak**: the target voice says each line's words (CosyVoice 3's text to speech), for
+    Game Dialogue and Modded Dialogue alike.
+  - **Convert**: CosyVoice 3 turns a source into the target voice, keeping its words, timing and
+    acting. For Game Dialogue the source is the game's own line, or your takes and recordings. For
+    Modded Dialogue it is the line recreated in the stock voice (in the emotion and pace of
+    the stock line it is built on), a source voice of your choosing, or your takes and recordings.
 - **Lets you compare and pick.** Each line has a samples panel: the game's line, your recordings,
   takes, uploads, and conversions into different voices. Play them, keep the ones you like, and pick
   the one the line uses.

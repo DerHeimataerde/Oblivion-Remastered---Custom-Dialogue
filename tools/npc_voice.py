@@ -29,9 +29,10 @@ Commands (each logs what it did; see the *_DONE lines). docs/GUIDE.md has the wa
   sample  optional (CosyVoice): speak lines as samples to choose from on the Lines page: in the
           stock voice, or in any voice clip's; a line's chosen sample is converted by generate
   generate optional (CosyVoice): make the audio instead of recording it, as --copies-audio and
-          --own-audio say: convert (a stock recording or your take, to the target voice), or speak
-          (the text, in the manner of a borrowed stock line, then converted). Each line's voice clip
-          is recorded; --remake-other-voice makes again the lines made in another one
+          --own-audio say: speak (the target voice says the words) or convert (a source turned into
+          the target voice: --copies-source / --own-source: the game's recording, your take or
+          recording, the stock voice saying the words, or --source-voice saying them). Each line's
+          voice clip is recorded; --remake-other-voice makes again the lines made in another one
   vc      optional (CosyVoice): convert the copies' stock recordings to a target voice
   tts     optional (CosyVoice): speak the own lines in the target voice
   lipsync optional (needs numpy): mouth movement for the new audio: stock lip sync retimed for
@@ -1604,6 +1605,15 @@ def script(args: argparse.Namespace) -> int:
 # speak for a copy reads its words anew, acted like its own stock recording: convert keeps that recording's
 # timing and acting more closely, speak is for when its words were changed or convert keeps too much of the old voice
 AUDIO_SOURCES = {"copy": ["record", "convert", "speak"], "own": ["record", "speak", "convert"]}
+# (the user, 2026-12-30) speak: the target voice says the line's words itself (CosyVoice's text to speech,
+# nothing converted). convert: a source is turned into the target voice; the source is copies_source /
+# own_source: stock = the game's recording of the copy; yours = your take (takes folder) or recording
+# (recordings folder) of the line, for a copy without one the game's recording; stockvoice = the stock
+# voice says the words anew (a copy: like its own recording; an own line: like its template) - what speak
+# was before; voice = a source voice clip (source_voice) says them. The first of each list is the default.
+CONVERT_SOURCES = {"copy": ["stock", "yours", "stockvoice"], "own": ["stockvoice", "voice", "yours"]}
+SPEECH_SOURCES = ("target", "stockvoice", "voice")
+TARGET_VOICES = ["clip", "stock"]  # target_voice: the convert_to clip, or the NPC's stock voice (nothing converted)  # made by speaking the words: into <work>/tts
 # recordings: what a line set to convert or speak does with a recording of its own in audio_dir
 # (the user, 2026-12-23): ignore = not used (the line is generated; the recording is one of its
 # samples, to pick); as_is = used as it is; convert = converted into the target voice.
@@ -1631,20 +1641,139 @@ def audition_jobs(the_plan: dict[str, Any], args: argparse.Namespace,
             mode = "convert" if kind == "copy" else "speak"
         key = response["key"]
         text = said[key] if said is not None else clean_spoken(response["text"])[0]
-        job = {"key": key, "kind": kind, "mode": mode, "text": text, "source": "stock", "take": None,
-               "dest": folder / f"{key}.wav", "stale": [], "skip": ""}
-        if mode == "convert" and key in takes:
-            job["source"], job["take"] = "take", takes[key]
-        elif mode == "convert" and kind != "copy":
-            job["source"], job["skip"] = None, "no_take"
-        elif mode == "speak" and not text:
-            job["skip"] = "nothing_to_say"
+        job = {"key": key, "kind": kind, "mode": mode, "text": text, "source": None, "take": None,
+               "dest": None, "stale": [], "skip": "", "sample": None, "sample_path": None}
+        default_source(job, args, kind, takes, {})  # (samples aren't reused: an audition is made anew)
+        job["dest"], job["stale"] = folder / f"{key}.wav", []
         jobs.append(job)
     return jobs
 
 
 def line_audio_mode(args: argparse.Namespace, kind: str) -> str:
     return getattr(args, "copies_audio" if kind == "copy" else "own_audio", None) or "record"
+
+
+def line_source(args: argparse.Namespace, kind: str) -> str:
+    """What convert turns into the target voice for this kind of line (CONVERT_SOURCES)."""
+    value = getattr(args, "copies_source" if kind == "copy" else "own_source", None)
+    return value if value in CONVERT_SOURCES[kind] else CONVERT_SOURCES[kind][0]
+
+
+def migrate_audio(project: dict[str, Any]) -> dict[str, Any]:
+    """A project from before convert had a source (1.0.0) is read as it was made: its speak was the
+    stock voice saying the words, then converted (now convert from stockvoice), and an own line's
+    convert was your take (now convert from yours). A project naming a source is left as it is."""
+    out = dict(project)
+    for kind, mode, source in (("copy", "copies_audio", "copies_source"), ("own", "own_audio", "own_source")):
+        if out.get(source):
+            continue
+        if out.get(mode) == "speak":
+            out[mode], out[source] = "convert", "stockvoice"
+        elif out.get(mode) == "convert" and kind == "own":
+            out[source] = "yours"
+    return out
+
+
+def default_source(job: dict[str, Any], args: argparse.Namespace, kind: str, takes: dict[str, Path],
+                   have: dict[str, Path]) -> None:
+    """Fill a line's job for its kind's way (no sample picked): speak = the target voice says it;
+    convert = its source (line_source) into the target voice. Sets source, sample, sample_path, take,
+    dest and stale, or skip (no_take, no_source_voice, nothing_to_say)."""
+    key, mode = job["key"], job["mode"]
+    if mode == "speak":
+        clip = getattr(args, "convert_to", None)
+        name = voice_sample_name(clip) if clip else None
+        job.update(source="target", sample=name, sample_path=have.get(name) if name else None)
+        if not job["text"]:
+            job["skip"] = "nothing_to_say"
+    else:
+        source = line_source(args, kind)
+        if source == "yours" and key in takes:
+            job.update(source="take", take=takes[key], sample="take", sample_path=takes[key])
+        elif source == "yours" and kind != "copy":
+            job["skip"] = "no_take"
+        elif source == "stockvoice":
+            job.update(source="stockvoice", sample="stockvoice", sample_path=have.get("stockvoice"))
+        elif source == "voice":
+            clip = getattr(args, "source_voice", None)
+            name = voice_sample_name(clip) if clip else None
+            job.update(source="voice", voice_clip=Path(clip) if clip else None, sample=name,
+                       sample_path=have.get(name) if name else None)
+            if not clip or not Path(clip).is_file():
+                job["skip"] = "no_source_voice"
+        else:  # the game's recording (a copy set to yours that has neither a take nor a recording too)
+            job.update(source="stock", sample="stock", sample_path=have.get("stock"))
+        if not job["skip"] and job["source"] in ("stockvoice", "voice") and not job["text"] \
+                and job["sample_path"] is None:
+            job["skip"] = "nothing_to_say"
+    folder = GENERATED_FOLDER["speak" if job["source"] in SPEECH_SOURCES else "convert"]
+    work = Path(args.work_dir)
+    job["dest"] = work / folder / f"{key}.wav"
+    job["stale"] = [work / other / f"{key}.wav" for other in GENERATED_FOLDER.values() if other != folder]
+
+
+def stock_target(args: argparse.Namespace) -> bool:
+    """target_voice stock (the user, 2026-12-30): the lines stay in the NPC's stock voice; nothing is converted."""
+    return getattr(args, "target_voice", None) == "stock"
+
+
+STOCK_VOICE = {"voice": "stock voice", "sha1": "stock"}  # the voice record of a line left in the stock voice
+
+
+def target_record(args: argparse.Namespace) -> dict[str, str]:
+    """The voice the lines are made in now: the stock voice, or the convert_to clip."""
+    if stock_target(args):
+        return dict(STOCK_VOICE)
+    clip = getattr(args, "convert_to", None)
+    return voice_record(Path(clip)) if clip else {"voice": "", "sha1": ""}
+
+
+def target_label(args: argparse.Namespace) -> str:
+    if stock_target(args):
+        return "stock voice"
+    clip = getattr(args, "convert_to", None)
+    return Path(clip).stem if clip else "the target voice"
+
+
+def stock_voice_job(job: dict[str, Any], args: argparse.Namespace, kind: str, choice: dict[str, str] | None,
+                    have: dict[str, Path], recorded: set[str]) -> None:
+    """A line's job with target_voice stock: nothing is converted. Modded Dialogue (speak or convert)
+    and Game Dialogue set to speak: the stock voice says the words (its stockvoice sample), used as it
+    is. Game Dialogue set to convert: the game's recording, as it is. A picked sample is used as it is
+    (the stock voice's, made if missing)."""
+    key, work = job["key"], Path(args.work_dir)
+    if choice:
+        job.update(choice=True, sample=choice["sample"])
+        if choice["sample"] != "stockvoice":
+            job["skip"] = "as_is"
+            return
+    elif job["mode"] == "record":
+        job["skip"] = "recorded_mode"
+        return
+    elif key in recorded and recordings_use(args) != "ignore":  # as_is or convert: as it is (nothing to convert into)
+        job["skip"] = "has_recording"
+        return
+    elif kind == "copy" and job["mode"] == "convert":
+        job.update(sample="stock", sample_path=have.get("stock"), skip="as_is")
+        return
+    # the stockvoice sample is the line's audio itself (the converted files in vc/tts are left for a clip again)
+    job.update(mode="speak", source="stockvoice", sample="stockvoice", sample_path=have.get("stockvoice"),
+               as_is=True, dest=sample_dir(work, key) / "stockvoice.wav", stale=[])
+    if not job["text"] and job["sample_path"] is None:
+        job["skip"] = "nothing_to_say"
+
+
+def default_folder(args: argparse.Namespace, kind: str) -> str | None:
+    """The folder of <work> a line of this kind is generated into by its kind's way (None: record)."""
+    mode = line_audio_mode(args, kind)
+    if mode == "record" or stock_target(args):
+        return None  # (with the stock voice as the target, a line's audio is a sample or the game's recording)
+    speech = mode == "speak" or line_source(args, kind) in SPEECH_SOURCES
+    return GENERATED_FOLDER["speak" if speech else "convert"]
+
+
+def converts_yours(args: argparse.Namespace, kind: str) -> bool:
+    return line_audio_mode(args, kind) == "convert" and line_source(args, kind) == "yours"
 
 
 def recordings_use(args: argparse.Namespace) -> str:
@@ -1659,8 +1788,8 @@ def generated_dirs(args: argparse.Namespace) -> list[Path]:
     work = getattr(args, "work_dir", None)
     if not work:
         return []
-    modes = {line_audio_mode(args, "copy"), line_audio_mode(args, "own")} - {"record"}
-    return [work / GENERATED_FOLDER[m] for m in sorted(modes)]
+    folders = {default_folder(args, "copy"), default_folder(args, "own")} - {None}
+    return [work / f for f in sorted(folders, key=lambda f: list(GENERATED_FOLDER.values()).index(f))]
 
 
 def find_takes(takes_dir: Path | list[Path] | None, keys: set[str]) -> dict[str, Path]:
@@ -1674,9 +1803,10 @@ def generation_jobs(the_plan: dict[str, Any], args: argparse.Namespace, recorded
                     choices: dict[str, dict[str, str]] | None = None,
                     samples: dict[str, dict[str, Path]] | None = None) -> list[dict[str, Any]]:
     """What `generate` makes for each line: {key, kind, mode, source ('stock'|'take'|'stockvoice'|
-    'sample'|None), take, sample (its name), sample_path, dest, stale (the same line's file from the
-    other mode), text (the words to say: said, else the text cleaned of its directions), skip (why
-    not)}. A line's choice (choices: the Lines page) wins over its kind's way."""
+    'voice'|'target'|'sample'|None), take, sample (its name), sample_path, dest, stale (the same line's
+    file from the other mode), text (the words to say: said, else the text cleaned of its directions),
+    skip (why not)}. source target: the target voice says the words (speak); the others are converted
+    into the target voice. A line's choice (choices: the Lines page) wins over its kind's way."""
     jobs = []
     for entry, response in plan_lines(the_plan):
         kind = entry.get("kind", "copy")
@@ -1687,9 +1817,13 @@ def generation_jobs(the_plan: dict[str, Any], args: argparse.Namespace, recorded
         job = {"key": key, "kind": kind, "mode": mode, "text": text, "source": None,
                "take": None, "dest": None, "stale": [], "skip": "", "sample": None, "sample_path": None}
         choice = (choices or {}).get(key)
+        if stock_target(args):
+            stock_voice_job(job, args, kind, choice, have, recorded)
+            jobs.append(job)
+            continue
         if choice:
             name = choice["sample"]
-            job.update(sample=name, mode="speak" if name == "stockvoice" else "convert", choice=True)
+            job.update(sample=name, mode="convert", choice=True)  # a picked sample is converted (or used as is)
             if choice["use"] == "as_is":
                 job["skip"] = "as_is"
             else:
@@ -1714,7 +1848,8 @@ def generation_jobs(the_plan: dict[str, Any], args: argparse.Namespace, recorded
             job["skip"] = "recorded_mode"
         elif key in recorded and recordings_use(args) == "as_is":
             job["skip"] = "has_recording"
-        elif key in recorded and recordings_use(args) == "convert":  # its recording, into the target voice
+        elif key in recorded and (recordings_use(args) == "convert" or (
+                converts_yours(args, kind) and key not in takes)):  # its recording, into the target voice
             path = have.get("recording")
             job.update(mode="convert", sample="recording", sample_path=path, take=path,
                        source="sample" if path else None, skip="" if path else "no_sample",
@@ -1722,21 +1857,7 @@ def generation_jobs(the_plan: dict[str, Any], args: argparse.Namespace, recorded
             job["stale"] = [args.work_dir / folder / f"{key}.wav" for folder in GENERATED_FOLDER.values()
                             if args.work_dir / folder != job["dest"].parent]
         else:  # (a recording of the line is one of its samples: it doesn't stop the project default)
-            job["dest"] = args.work_dir / GENERATED_FOLDER[mode] / f"{key}.wav"
-            job["stale"] = [args.work_dir / folder / f"{key}.wav" for m, folder in GENERATED_FOLDER.items()
-                            if m != mode]
-            if mode == "convert":
-                if key in takes:
-                    job["source"], job["take"] = "take", takes[key]
-                    job["sample"], job["sample_path"] = "take", takes[key]
-                elif kind == "copy":
-                    job["source"], job["sample"], job["sample_path"] = "stock", "stock", have.get("stock")
-                else:
-                    job["skip"] = "no_take"
-            else:  # speak: the stock voice says it (made once, kept as the line's stockvoice sample), then converted
-                job["source"], job["sample"], job["sample_path"] = "stockvoice", "stockvoice", have.get("stockvoice")
-                if not text and job["sample_path"] is None:
-                    job["skip"] = "nothing_to_say"
+            default_source(job, args, kind, takes, have)
         jobs.append(job)
     return jobs
 
@@ -1850,6 +1971,12 @@ def keep_conversion(work_dir: Path, key: str, sample: str, voice: Path | str, ma
     """Keep a line's conversion as one of its samples (a hard link: no space; a copy where links fail),
     so each conversion stays to choose from after the line is converted again."""
     name = converted_name(sample, voice)
+    keep_sample(work_dir, key, name, made)
+    return name
+
+
+def keep_sample(work_dir: Path, key: str, name: str, made: Path) -> Path:
+    """made, kept as the line's sample <name> (a hard link, else a copy). Returns the sample's file."""
     dest = sample_dir(work_dir, key) / f"{name}.wav"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.unlink(missing_ok=True)
@@ -1857,7 +1984,7 @@ def keep_conversion(work_dir: Path, key: str, sample: str, voice: Path | str, ma
         os.link(made, dest)
     except OSError:
         shutil.copy2(made, dest)
-    return name
+    return dest
 
 
 def is_speech_sample(name: str) -> bool:
@@ -1876,7 +2003,7 @@ def restore_conversions(args: argparse.Namespace, the_plan: dict[str, Any], keys
     (conv-<sample>-to-<target voice>, not older than its sample). Logs LINE_AUDIO_RESTORED; returns
     the keys put back."""
     work, convert_to = getattr(args, "work_dir", None), getattr(args, "convert_to", None)
-    if not work or not convert_to or not Path(convert_to).is_file():
+    if not work or not convert_to or not Path(convert_to).is_file() or stock_target(args):
         return []
     every = {r["key"] for _, r in plan_lines(the_plan)}
     recorded, _, _ = find_inputs(getattr(args, "audio_dir", None) or [], every)
@@ -2033,10 +2160,31 @@ def line_inputs(args: argparse.Namespace, the_plan: dict[str, Any]) -> tuple[dic
             jobs = {j["key"]: j for j in generation_jobs(the_plan, args, set(recorded), find_takes(
                 getattr(args, "takes_dir", None), keys), None, choices, line_samples(args, the_plan))}
         job = jobs.get(key) or {}
+        if made.get("source") == "target" and job.get("source") == "target":
+            return False  # spoken in the target voice (another voice since: still its audio, as a conversion's)
         return bool(job.get("sample")) and made["sample"] != job["sample"]
 
+    if stock_target(args):  # nothing converted: a sample (the stock voice's), the game's recording or yours
+        samples = line_samples(args, the_plan)
+        for job in generation_jobs(the_plan, args, set(recorded), {}, None, choices, samples):
+            key = job["key"]
+            if job["skip"] in ("recorded_mode", "has_recording"):
+                path = recorded.get(key)
+                uses_recording.add(key)
+            elif job["skip"] == "as_is":
+                path = samples.get(key, {}).get(job["sample"])
+                if job["sample"] == "recording":
+                    uses_recording.add(key)
+            else:
+                path = job["dest"]
+            if path is not None and Path(path).is_file():
+                inputs[key] = Path(path)
+        return inputs, [k for k in duplicates if k in uses_recording], extra
+    takes = find_takes(getattr(args, "takes_dir", None), keys) \
+        if converts_yours(args, "copy") or converts_yours(args, "own") else {}
     for entry, response in lines:
         key = response["key"]
+        kind = entry.get("kind", "copy")
         choice = choices.get(key)
         if choice and choice["use"] == "as_is":
             path = samples.get(key, {}).get(choice["sample"])
@@ -2045,15 +2193,15 @@ def line_inputs(args: argparse.Namespace, the_plan: dict[str, Any]) -> tuple[dic
         elif choice:
             path = final_path(work, key, choice["sample"]) if work else None
             path = None if path is not None and path.is_file() and made_from_another(key) else path
-        elif (mode := line_audio_mode(args, entry.get("kind", "copy"))) == "record" or (
-                key in recorded and recordings_use(args) == "as_is"):
+        elif line_audio_mode(args, kind) == "record" or (key in recorded and recordings_use(args) == "as_is"):
             path = recorded.get(key)
             uses_recording.add(key)
-        elif key in recorded and recordings_use(args) == "convert":
+        elif key in recorded and (recordings_use(args) == "convert" or (
+                converts_yours(args, kind) and key not in takes)):
             path = final_path(work, key, "recording") if work else None
             path = None if path is not None and path.is_file() and made_from_another(key) else path
         else:
-            path = Path(work) / GENERATED_FOLDER[mode] / f"{key}.wav" if work else None
+            path = Path(work) / default_folder(args, kind) / f"{key}.wav" if work else None
             path = None if path is not None and path.is_file() and made_from_another(key) else path
         if path is not None and Path(path).is_file():
             inputs[key] = Path(path)
@@ -2064,6 +2212,8 @@ def sample_changed(made: dict[str, str] | None, job: dict[str, Any]) -> bool:
     """The line was converted from another sample than its job's, or that sample was made again."""
     if not made or "sample" not in made or not job.get("sample"):
         return False  # made before samples were recorded: taken as made from its sample
+    if made.get("source") == "target" and job.get("source") == "target":
+        return False  # spoken by the target voice of its day: another voice since is GEN_OTHER_VOICE's matter
     if made["sample"] != job["sample"]:
         return True
     path = job.get("sample_path")
@@ -2279,14 +2429,19 @@ def generate(args: argparse.Namespace) -> int:
         if job["skip"] == "no_take":
             counts["missing"] += 1
             print(f"GEN_MISSING key={job['key']} kind={job['kind']} mode=convert reason=no_take "
-                  f"(put <file_key>.<ext> in takes_dir)", flush=True)
+                  f"(source yours: put <file_key>.<ext> in takes_dir or the recordings folder)", flush=True)
+        elif job["skip"] == "no_source_voice":
+            counts["missing"] += 1
+            print(f"GEN_MISSING key={job['key']} kind={job['kind']} mode=convert reason=no_source_voice "
+                  f"(own_source voice: set source_voice to a voice clip; now {getattr(args, 'source_voice', None)})",
+                  flush=True)
         elif job["skip"] == "no_sample":
             counts["missing"] += 1
             print(f"GEN_MISSING key={job['key']} kind={job['kind']} sample={job['sample']} reason=no_sample "
                   f"(the sample chosen for it on the Lines page is gone: choose or make another)", flush=True)
         elif job["skip"] == "nothing_to_say":
             counts["missing"] += 1
-            print(f"GEN_MISSING key={job['key']} kind={job['kind']} mode=speak reason=nothing_to_say (its text is "
+            print(f"GEN_MISSING key={job['key']} kind={job['kind']} mode={job['mode']} reason=nothing_to_say (its text is "
                   f"only stage directions: record it, or give it words on the Lines page)", flush=True)
         elif job["skip"]:
             counts["skipped"] += 1
@@ -2297,23 +2452,32 @@ def generate(args: argparse.Namespace) -> int:
         print(f"GEN_DONE converted=0 spoken=0 kept=0 skipped={counts['skipped']} missing={counts['missing']} "
               f"failed=0", flush=True)
         return 1 if counts["missing"] else 0
-    if not args.convert_to or not Path(args.convert_to).is_file():
+    if not stock_target(args) and (not args.convert_to or not Path(args.convert_to).is_file()):
         raise CopyError(f"generate needs --convert-to: a recording of the target voice ({args.convert_to})")
-    refs = json.loads((args.work_dir / "refs.json").read_text(encoding="utf-8"))
+    if stock_target(args):
+        print("GEN_TARGET voice=stock (target_voice stock: the lines stay in the stock voice, nothing is converted)",
+              flush=True)
+    refs_path = args.work_dir / "refs.json"
+    refs = json.loads(refs_path.read_text(encoding="utf-8")) if refs_path.is_file() else {}
+    if not refs and any(j["source"] == "stock" or (j["source"] == "stockvoice" and not (
+            j.get("sample_path") and Path(j["sample_path"]).is_file())) for j in todo):
+        raise CopyError("the game's recordings and the stock voice need the stock references: run Fetch the stock "
+                        "references (audio) first")
     import cosyvoice_batch
 
     if not args.audition:
         restore_conversions(args, the_plan)  # a conversion kept earlier is put back, not made again
     voices = {} if args.audition else line_voices(args.work_dir)
-    current = voice_record(args.convert_to)
-    other = {j["key"] for j in todo if j["dest"].exists() and not same_voice(voices.get(j["key"]), current)}
+    current = target_record(args) if not args.audition else voice_record(args.convert_to)
+    other = {j["key"] for j in todo if j["dest"].exists() and not j.get("as_is")
+             and not same_voice(voices.get(j["key"]), current)}
     if other:
-        print(f"GEN_OTHER_VOICE lines={len(other)} voice={Path(args.convert_to).stem} "
+        print(f"GEN_OTHER_VOICE lines={len(other)} voice={target_label(args)} "
               f"{'remake=yes (made again in this voice)' if args.remake_other_voice else 'remake=no (kept: --remake-other-voice makes them again in this voice)'}"
               f" made_in={','.join(sorted({Path(voices[k]['voice']).stem for k in other}))}", flush=True)
     remake = other if args.remake_other_voice else set()
     changed = set() if args.audition else \
-        {j["key"] for j in todo if j["dest"].exists() and sample_changed(voices.get(j["key"]), j)}
+        {j["key"] for j in todo if j["dest"].exists() and not j.get("as_is") and sample_changed(voices.get(j["key"]), j)}
     if changed:
         print(f"GEN_SAMPLE_CHANGED lines={len(changed)} (made again: converted before from another sample, or "
               f"their sample was made again) keys={','.join(sorted(changed)[:8])}", flush=True)
@@ -2361,25 +2525,61 @@ def generate_lines(args: argparse.Namespace, todo: list[dict[str, Any]], counts:
             counts["kept"] += 1  # (an audition, and a line made in another voice with remake, are made again)
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
+        if job.get("as_is"):  # target_voice stock: the stock voice says it, and that is the line's audio
+            started = time.monotonic()
+            try:
+                attempts, seconds, assignment = make_stock_voice(cosyvoice_batch, model, torch, torchaudio, refs,
+                                                                 job["key"], job["text"], args.work_dir)
+            except Exception as exc:  # one bad line must not stop a long run
+                counts["failed"] += 1
+                print(f"GEN_FAIL key={job['key']} mode={job['mode']} error={exc}", flush=True)
+                continue
+            counts["spoken"] += 1
+            timing["speak"] = round(blend(timing.get("speak"), (time.monotonic() - started) / max(len(job["text"]), 1)), 4)
+            print(f"GEN_OK key={job['key']} kind={job['kind']} mode={job['mode']} source=stockvoice converted=no "
+                  f"attempts={attempts} ref={assignment['reference']} out_s={seconds:.2f} file={dest} "
+                  f"text={job['text'][:40]!r}", flush=True)
+            continue
         part = dest.with_name(dest.stem + ".part.wav")  # renamed when whole: a stopped run leaves no half line
-        expect = line_expect(timing, job["mode"], job["text"])
+        rate = "speak" if job["source"] in SPEECH_SOURCES else "convert"  # seconds per character, by kind of work
+        expect = line_expect(timing, rate, job["text"])
         if single:
-            voice = Path(args.convert_to).stem
+            voice = target_label(args) if not args.audition else Path(args.convert_to).stem
             busy("line", f"making {job['key']} in {voice} ({job['mode']}, {len(job['text'])} characters)", expect)
         started = time.monotonic()
         try:
-            if job["mode"] == "speak":  # the stock voice says it (its sample, made now if missing), then converted
+            if job["source"] == "target":  # speak: the target voice says the words, nothing converted
+                sample = job.get("sample_path")
+                reused = bool(sample and Path(sample).is_file() and not args.force and not args.audition)
+                if reused:  # the line spoken in this voice before (its voice-<clip> sample): used again
+                    shutil.copyfile(sample, part)
+                    seconds = wav_seconds(part) or 0.0
+                else:
+                    seconds = cosyvoice_batch.write_in_voice({"voice_key": job["key"], "text": job["text"]}, model,
+                                                             torch, torchaudio, Path(args.convert_to), part)
+                counts["spoken"] += 1
+                detail = f"source=target voice={Path(args.convert_to).stem} reused={'yes' if reused else 'no'} " \
+                         f"out_s={seconds:.2f}"
+            elif job["source"] in ("stockvoice", "voice"):  # it says the words (made now if missing), then converted
                 sample = job.get("sample_path")
                 if not (sample and Path(sample).is_file()):
-                    sample = sample_dir(args.work_dir, job["key"]) / "stockvoice.wav"
-                    attempts, styled_s, assignment = make_stock_voice(cosyvoice_batch, model, torch, torchaudio, refs,
-                                                                     job["key"], job["text"], args.work_dir)
+                    if job["source"] == "stockvoice":
+                        sample = sample_dir(args.work_dir, job["key"]) / "stockvoice.wav"
+                        attempts, styled_s, assignment = make_stock_voice(cosyvoice_batch, model, torch, torchaudio,
+                                                                         refs, job["key"], job["text"], args.work_dir)
+                        print(f"SAMPLE_OK key={job['key']} name=stockvoice seconds={styled_s:.2f} attempts={attempts} "
+                              f"ref={assignment['reference']} file={sample}", flush=True)
+                    else:
+                        sample = sample_dir(args.work_dir, job["key"]) / f"{job['sample']}.wav"
+                        styled_s = make_voice_sample(cosyvoice_batch, model, torch, torchaudio, job["key"], job["text"],
+                                                     job["voice_clip"], sample)
+                        print(f"SAMPLE_OK key={job['key']} name={job['sample']} seconds={styled_s:.2f} "
+                              f"voice={job['voice_clip'].stem} file={sample}", flush=True)
                     job["sample_path"] = sample
-                    print(f"SAMPLE_OK key={job['key']} name=stockvoice seconds={styled_s:.2f} attempts={attempts} "
-                          f"ref={assignment['reference']} file={sample}", flush=True)
                 seconds = convert_file(model, torch, torchaudio, Path(sample), Path(args.convert_to), part, trim=True)
                 counts["spoken"] += 1
-                detail = f"source=stockvoice out_s={seconds:.2f}"
+                detail = f"source={job['source']}" + (f" sample={job['sample']}" if job["source"] == "voice" else "") + \
+                    f" out_s={seconds:.2f}"
             else:
                 if job["source"] in ("take", "sample"):
                     takes_wav.mkdir(parents=True, exist_ok=True)
@@ -2395,14 +2595,19 @@ def generate_lines(args: argparse.Namespace, todo: list[dict[str, Any]], counts:
                                                       or job["source"] == "sample" else "") + \
                     f" out_s={seconds:.2f}"
             part.replace(dest)
-            if not args.audition and job.get("sample"):
+            if not args.audition and job["source"] == "target" and job.get("sample"):
+                if "reused=no" in detail:  # the speech is itself a sample of the line, in the target voice
+                    job["sample_path"] = keep_sample(args.work_dir, job["key"], job["sample"], dest)
+                    detail += f" kept_as={job['sample']}"
+            elif not args.audition and job.get("sample"):
                 detail += f" kept_as={keep_conversion(args.work_dir, job['key'], job['sample'], args.convert_to, dest)}"
             took = time.monotonic() - started
             print(f"GEN_TIMING phase=line key={job['key']} mode={job['mode']} chars={len(job['text'])} "
                   f"seconds={took:.1f} expected={expect or 0:.1f}", flush=True)
-            timing[job["mode"]] = round(blend(timing.get(job["mode"]), took / max(len(job["text"]), 1)), 4)
+            if not (job["source"] == "target" and "reused=yes" in detail):  # a copy says nothing of the time
+                timing[rate] = round(blend(timing.get(rate), took / max(len(job["text"]), 1)), 4)
             if not args.audition:
-                voices[job["key"]] = dict(current, sample=job.get("sample") or "",
+                voices[job["key"]] = dict(current, sample=job.get("sample") or "", source=job["source"] or "",
                                           sample_stamp=sample_stamp(job.get("sample") or "", job.get("sample_path")))
                 if (counts["converted"] + counts["spoken"]) % 20 == 0:
                     save_line_voices(args.work_dir, voices)  # now and then: a stopped run keeps them
@@ -2451,6 +2656,20 @@ def make_stock_voice(cosyvoice_batch: Any, model: Any, torch: Any, torchaudio: A
     finally:
         part.unlink(missing_ok=True)
     return result
+
+
+def make_voice_sample(cosyvoice_batch: Any, model: Any, torch: Any, torchaudio: Any, key: str, text: str,
+                      clip: Path, dest: Path) -> float:
+    """The line's voice-<clip> sample: clip's voice saying text (written whole, then renamed). Returns seconds."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.stem + ".part.wav")
+    try:
+        seconds = cosyvoice_batch.write_in_voice({"voice_key": key, "text": text}, model, torch, torchaudio,
+                                                 Path(clip), part)
+        part.replace(dest)
+    finally:
+        part.unlink(missing_ok=True)
+    return seconds
 
 
 def make_samples(args: argparse.Namespace) -> int:
@@ -3465,12 +3684,27 @@ def build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argument
                          help="plugin to write (default: <mod-dir>/Data/<output plugin>)")
 
     def source_args(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--target-voice", choices=TARGET_VOICES, default=TARGET_VOICES[0],
+                         help="the voice the lines are made in: clip (default) = the --convert-to voice clip; "
+                              "stock = the NPC's stock voice: nothing is converted (Modded Dialogue and Game "
+                              "Dialogue set to speak are said by the stock voice, Game Dialogue set to convert "
+                              "keeps the game's recording)")
         sub.add_argument("--copies-audio", choices=AUDIO_SOURCES["copy"], default="record",
-                         help="the copies' audio: record (your files), convert (CosyVoice: the stock recording, "
-                              "or your take, in the target voice) or speak (CosyVoice reads the text, acted like "
-                              "the stock line, in the target voice)")
+                         help="the copies' audio: record (your files), convert (CosyVoice: --copies-source "
+                              "turned into the target voice) or speak (CosyVoice: the target voice says the words)")
+        sub.add_argument("--copies-source", choices=CONVERT_SOURCES["copy"], default=CONVERT_SOURCES["copy"][0],
+                         help="what convert turns into the target voice for the copies: stock (default) = the "
+                              "game's recording; yours = your take or recording of the line, else the game's "
+                              "recording; stockvoice = the stock voice says the words anew")
         sub.add_argument("--own-audio", choices=AUDIO_SOURCES["own"], default="record",
-                         help="the own lines' audio: record, speak or convert (your take, in the target voice)")
+                         help="the own lines' audio: record, speak (the target voice says the words) or convert "
+                              "(--own-source turned into the target voice)")
+        sub.add_argument("--own-source", choices=CONVERT_SOURCES["own"], default=CONVERT_SOURCES["own"][0],
+                         help="what convert turns into the target voice for the own lines: stockvoice (default) "
+                              "= the stock voice says them, acted like their template; voice = --source-voice "
+                              "says them; yours = your take or recording of the line")
+        sub.add_argument("--source-voice", type=Path,
+                         help="own-source voice: the voice clip that says the own lines before they are converted")
         sub.add_argument("--recordings", choices=RECORDINGS_USE, default="ignore",
                          help="a line set to convert or speak that has a recording in audio_dir: ignore "
                               "(default) = not used, the line is generated (the recording is a sample to "
@@ -3622,14 +3856,25 @@ def build_parser() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argument
     return parser, subs
 
 
-def load_project(path: Path) -> dict[str, Any]:
+def load_project(path: Path, report: bool = False) -> dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise CopyError(f"{path}: the project file must be a JSON object")
     project = {k.replace("-", "_"): v for k, v in data.items() if not k.startswith("_")}
     if project.get("recordings") in RECORDINGS_OLD:
         project["recordings"] = RECORDINGS_OLD[project["recordings"]]
-    return project
+    migrated = migrate_audio(project)
+    if migrated != project and report:
+        print("PROJECT_AUDIO_MIGRATED " + " ".join(f"{k}={migrated[k]}" for k in sorted(migrated)
+                                                    if migrated[k] != project.get(k))
+              + " (a project from before convert had a source: read as it was made)", flush=True)
+    if migrated.get("target_voice") == "stock" and not migrated.get("no_copies"):
+        # the stock voice as target: the game's lines would stay as they are, so none are copied (the user, 2026-12-30)
+        migrated["no_copies"] = True
+        if report:
+            print("PROJECT_NO_COPIES target_voice=stock (the game's lines would be unchanged: none are copied)",
+                  flush=True)
+    return migrated
 
 
 def project_folders(base: Path) -> dict[str, Path]:
@@ -3728,7 +3973,7 @@ def fill_detected(args: argparse.Namespace) -> None:
         # (the project's own recordings folder, when it was never made, counts as none)
         unset = args.audio_dir in (None, []) or (
             args.audio_dir == getattr(args, "audio_dir_implicit", None) and not args.audio_dir.is_dir())
-        if unset and generated_dirs(args) and \
+        if unset and (generated_dirs(args) or stock_target(args)) and \
                 "record" not in (line_audio_mode(args, "copy"), line_audio_mode(args, "own")):
             args.audio_dir = []
             args.audio_dir_optional = True
@@ -3742,11 +3987,13 @@ def main(argv: list[str] | None = None) -> int:
     known, _ = pre.parse_known_args(argv)
     try:
         if known.project:
-            apply_project(subs, load_project(known.project), known.project.resolve().parent)
+            apply_project(subs, load_project(known.project, report=True), known.project.resolve().parent)
     except (OSError, ValueError, CopyError) as exc:
         print(f"npc_voice: error: project file: {exc}", file=sys.stderr)
         return 2
     args = parser.parse_args(argv)
+    if getattr(args, "target_voice", None) == "stock" and hasattr(args, "no_copies"):
+        args.no_copies = True  # (as load_project does for a project file)
     args.argv = list(sys.argv[1:] if argv is None else argv)
     fill_game_paths(args)
     fill_detected(args)

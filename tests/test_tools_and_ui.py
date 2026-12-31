@@ -326,8 +326,117 @@ class PortableTests(unittest.TestCase):
 
 
 class GenerateRoutingTests(unittest.TestCase):
-    def args(self, copies, own, work):
-        return argparse.Namespace(copies_audio=copies, own_audio=own, work_dir=work)
+    def args(self, copies, own, work, **more):
+        return argparse.Namespace(copies_audio=copies, own_audio=own, work_dir=work, **more)
+
+    def test_speak_is_the_target_voice_saying_the_words(self):
+        # the user, 2026-12-30: speak = the lines spoken anew in the target voice (CosyVoice's TTS), both kinds
+        work, clip = Path("W"), Path("voices/ex04_default_long.wav")
+        args = self.args("speak", "speak", work, convert_to=clip)
+        jobs = {j["key"]: j for j in nvc.generation_jobs(PLAN, args, set(), {})}
+        for key in ("000801_1", "OWN_03B673_1"):
+            job = jobs[key]
+            self.assertEqual((job["mode"], job["source"], job["sample"], job["skip"]),
+                             ("speak", "target", "voice-ex04_default_long", ""))
+            self.assertEqual((job["dest"], job["stale"]), (work / "tts" / f"{key}.wav", [work / "vc" / f"{key}.wav"]))
+        self.assertEqual(nvc.generated_dirs(args), [work / "tts"])
+
+    def test_convert_turns_the_source_chosen_for_each_kind_into_the_target_voice(self):
+        work = Path("W")
+        with tempfile.TemporaryDirectory() as temp:
+            clip = Path(temp) / "source.wav"
+            clip.write_bytes(b"RIFF source")
+            take, rec = Path("takes/000801_1.wav"), Path("rec/000802_1.wav")
+
+            def jobs(copies_source=None, own_source=None, source_voice=None, recorded=(), takes=None, have=None):
+                args = self.args("convert", "convert", work, copies_source=copies_source, own_source=own_source,
+                                 source_voice=source_voice)
+                return {j["key"]: j for j in nvc.generation_jobs(PLAN, args, set(recorded), takes or {}, None, {},
+                                                                 have or {})}
+            # copies: the game's recording by default, whatever takes there are
+            j = jobs(takes={"000801_1": take})
+            self.assertEqual((j["000801_1"]["source"], j["000801_1"]["dest"]), ("stock", work / "vc" / "000801_1.wav"))
+            # yours: a take, else a recording (with recordings ignore), else the game's recording
+            j = jobs("yours", recorded={"000802_1"}, takes={"000801_1": take}, have={"000802_1": {"recording": rec}})
+            self.assertEqual((j["000801_1"]["source"], j["000801_1"]["take"]), ("take", take))
+            self.assertEqual((j["000802_1"]["source"], j["000802_1"]["sample"], j["000802_1"]["take"]),
+                             ("sample", "recording", rec))
+            self.assertEqual(jobs("yours")["000801_1"]["source"], "stock")
+            # the stock voice says the words anew (what speak was): its speech goes with the spoken ones
+            j = jobs("stockvoice")["000801_1"]
+            self.assertEqual((j["source"], j["sample"], j["dest"]), ("stockvoice", "stockvoice", work / "tts" / "000801_1.wav"))
+            # own lines: recreated in the stock voice by default
+            own = jobs()["OWN_03B673_1"]
+            self.assertEqual((own["source"], own["dest"]), ("stockvoice", work / "tts" / "OWN_03B673_1.wav"))
+            # a source voice says them: none set, or a missing clip, is missing; a clip is its voice-<clip> sample
+            self.assertEqual(jobs(own_source="voice")["OWN_03B673_1"]["skip"], "no_source_voice")
+            self.assertEqual(jobs(own_source="voice", source_voice=Path(temp) / "gone.wav")["OWN_03B673_1"]["skip"],
+                             "no_source_voice")
+            own = jobs(own_source="voice", source_voice=clip)["OWN_03B673_1"]
+            self.assertEqual((own["source"], own["sample"], own["voice_clip"], own["skip"]),
+                             ("voice", "voice-source", clip, ""))
+            self.assertEqual(own["dest"], work / "tts" / "OWN_03B673_1.wav")
+            # yours: your take, else your recording; neither is missing
+            self.assertEqual(jobs(own_source="yours")["OWN_03B673_1"]["skip"], "no_take")
+            args = self.args("record", "convert", work, own_source="voice")
+            self.assertEqual(nvc.generated_dirs(args), [work / "tts"])
+            args.own_source = "yours"
+            self.assertEqual(nvc.generated_dirs(args), [work / "vc"])
+
+    def test_the_stock_voice_as_target_converts_nothing(self):
+        # the user, 2026-12-30: stock voice as the target voice: no convert, the modded lines in the stock voice
+        work = Path("W")
+        for own in ("speak", "convert"):
+            args = self.args("convert", own, work, target_voice="stock", copies_source="yours", own_source="voice")
+            have = {"000801_1": {"stock": Path("stock/a.wav")}}
+            jobs = {j["key"]: j for j in nvc.generation_jobs(PLAN, args, set(), {}, None, {}, have)}
+            self.assertEqual((jobs["000801_1"]["skip"], jobs["000801_1"]["sample"]), ("as_is", "stock"))  # the game's
+            mine = jobs["OWN_03B673_1"]
+            self.assertEqual((mine["source"], mine["as_is"], mine["skip"]), ("stockvoice", True, ""))
+            self.assertEqual(mine["dest"], nvc.sample_dir(work, "OWN_03B673_1") / "stockvoice.wav")
+            self.assertEqual(nvc.generated_dirs(args), [])
+        args = self.args("speak", "record", work, target_voice="stock")  # copies spoken anew by the stock voice
+        job = nvc.generation_jobs(PLAN, args, set(), {})[0]
+        self.assertEqual((job["source"], job["as_is"]), ("stockvoice", True))
+        # a picked sample is used as it is; the stock voice's is made if missing
+        nvc_choices = {"000801_1": {"sample": "rec-1", "use": "convert"}, "OWN_03B673_1": {"sample": "stockvoice", "use": "convert"}}
+        jobs = {j["key"]: j for j in nvc.generation_jobs(PLAN, args, set(), {}, None, nvc_choices, {})}
+        self.assertEqual(jobs["000801_1"]["skip"], "as_is")
+        self.assertTrue(jobs["OWN_03B673_1"]["as_is"])
+        self.assertEqual(nvc.target_label(args), "stock voice")
+        # and the game's lines would stay as they are, so none are copied: no_copies is fixed on
+        fixed = ui.fixed_value("no_copies", {"target_voice": "stock"}, ui.setting_defaults())
+        self.assertEqual(fixed[0], True)
+        self.assertIsNone(ui.fixed_value("no_copies", {"target_voice": "clip"}, ui.setting_defaults()))
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "stock.json"
+            path.write_text(json.dumps({"target_voice": "stock", "own_lines": True}), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertTrue(nvc.load_project(path, report=True)["no_copies"])
+            self.assertIn("PROJECT_NO_COPIES target_voice=stock", out.getvalue())
+
+    def test_an_old_project_is_read_as_it_was_made(self):
+        # 1.0.0's speak was the stock voice saying the words, then converted; its own-line convert was your take
+        self.assertEqual(nvc.migrate_audio({"copies_audio": "speak", "own_audio": "speak"}),
+                         {"copies_audio": "convert", "copies_source": "stockvoice",
+                          "own_audio": "convert", "own_source": "stockvoice"})
+        self.assertEqual(nvc.migrate_audio({"copies_audio": "convert", "own_audio": "convert"}),
+                         {"copies_audio": "convert", "own_audio": "convert", "own_source": "yours"})
+        new = {"copies_audio": "speak", "copies_source": "stock", "own_audio": "speak", "own_source": "stockvoice"}
+        self.assertEqual(nvc.migrate_audio(new), new)  # a project naming its sources is the new speak
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "old.json"
+            path.write_text(json.dumps({"copies_audio": "convert", "own_audio": "speak"}), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(nvc.load_project(path)["own_source"], "stockvoice")  # the page's: no line
+                self.assertEqual(out.getvalue(), "")
+                nvc.load_project(path, report=True)
+            self.assertIn("PROJECT_AUDIO_MIGRATED own_audio=convert own_source=stockvoice", out.getvalue())
+            self.assertEqual(ui.page_settings(json.loads(path.read_text(encoding="utf-8")))["own_audio"], "convert")
+            fresh = ui.starter_project(Path(temp), "Anna")
+            self.assertEqual((fresh["copies_source"], fresh["own_source"]), ("stock", "stockvoice"))
 
     def test_each_mode_goes_to_its_folder_and_a_recording_does_not_stop_it(self):
         work = Path("W")
@@ -340,12 +449,12 @@ class GenerateRoutingTests(unittest.TestCase):
         self.assertEqual(jobs["OWN_03B673_1"]["dest"], work / "tts" / "OWN_03B673_1.wav")
 
     def test_converting_an_own_line_needs_your_take(self):
-        jobs = {j["key"]: j for j in nvc.generation_jobs(PLAN, self.args("record", "convert", Path("W")), set(), {})}
+        args = self.args("record", "convert", Path("W"), own_source="yours")
+        jobs = {j["key"]: j for j in nvc.generation_jobs(PLAN, args, set(), {})}
         self.assertEqual(jobs["000801_1"]["skip"], "recorded_mode")
         self.assertEqual(jobs["OWN_03B673_1"]["skip"], "no_take")
         take = Path("takes/OWN_03B673_1.flac")
-        jobs = {j["key"]: j for j in nvc.generation_jobs(PLAN, self.args("record", "convert", Path("W")), set(),
-                                                         {"OWN_03B673_1": take})}
+        jobs = {j["key"]: j for j in nvc.generation_jobs(PLAN, args, set(), {"OWN_03B673_1": take})}
         self.assertEqual((jobs["OWN_03B673_1"]["source"], jobs["OWN_03B673_1"]["take"]), ("take", take))
 
     def test_an_audition_makes_any_line_in_the_clips_voice_apart_from_the_build(self):
@@ -355,10 +464,11 @@ class GenerateRoutingTests(unittest.TestCase):
         folder = Path("W") / "audition" / "ex04_default_long"
         self.assertEqual((jobs["000801_1"]["mode"], jobs["000801_1"]["source"]), ("convert", "stock"))
         self.assertEqual(jobs["000801_1"]["dest"], folder / "000801_1.wav")
-        self.assertEqual(jobs["OWN_03B673_1"]["mode"], "speak")  # an own line set to record is spoken
+        own = jobs["OWN_03B673_1"]  # an own line set to record is spoken, by the clip's voice itself
+        self.assertEqual((own["mode"], own["source"], own["dest"]), ("speak", "target", folder / "OWN_03B673_1.wav"))
         self.assertFalse(any(j["skip"] or j["stale"] for j in jobs.values()))
         self.assertNotIn(folder, nvc.generated_dirs(args))
-        args.own_audio = "convert"
+        args.own_audio, args.own_source = "convert", "yours"
         self.assertEqual(nvc.audition_jobs(PLAN, args, {})[-1]["skip"], "no_take")
 
     def test_an_audition_needs_lines_and_a_clip(self):
@@ -1156,7 +1266,22 @@ class UnusedSettingsTests(unittest.TestCase):
         self.assertEqual(why("convert_to", own_lines=True, own_audio="speak", no_copies=True), "")
         self.assertIn("recorded", why("convert_to", copies_audio="convert", no_copies=True, own_lines=True))
         self.assertIn("convert", why("where:takes_dir", own_lines=True, own_audio="speak"))
-        self.assertEqual(why("where:takes_dir", copies_audio="convert"), "")
+        self.assertIn("yours", why("where:takes_dir", copies_audio="convert"))  # from the game's recording
+        self.assertEqual(why("where:takes_dir", copies_audio="convert", copies_source="yours"), "")
+        self.assertEqual(why("where:takes_dir", own_lines=True, own_audio="convert", own_source="yours"), "")
+        self.assertIn("yours", why("where:takes_dir", own_lines=True, own_audio="convert", own_source="voice"))
+        # a source is only asked of convert; the source voice only of own lines from a voice
+        self.assertIn("isn't convert", why("copies_source", copies_audio="speak"))
+        self.assertEqual(why("copies_source", copies_audio="convert"), "")
+        self.assertIn("own_lines is off", why("own_source", own_audio="convert"))
+        self.assertIn("isn't voice", why("source_voice", own_lines=True, own_audio="convert"))
+        self.assertEqual(why("source_voice", own_lines=True, own_audio="convert", own_source="voice"), "")
+        # the stock voice as target: no clip, no source, no takes
+        stock = dict(own_lines=True, own_audio="convert", own_source="voice", target_voice="stock")
+        for name in ("convert_to", "own_source", "source_voice"):
+            self.assertIn("target_voice is stock", why(name, **stock))
+        self.assertIn("target_voice is stock", why("where:takes_dir", **dict(stock, own_source="yours")))
+        self.assertEqual(why("target_voice", **stock), "")
         self.assertEqual(why("where:mod_dir"), "")  # the field's rule is not the row's
 
     def test_a_stock_npc_fixes_copies_plugin_to_new(self):
@@ -1169,8 +1294,8 @@ class UnusedSettingsTests(unittest.TestCase):
 
     def test_audio_groups_share_one_box(self):
         parts = [(g["box"], g["part"]) for g in ui.schema()["groups"] if g["box"]]
-        self.assertEqual(parts, [("Audio", "Stock lines (copies)"), ("Audio", "The NPC's own lines"),
-                                 ("Audio", "Used by both"), ("Audio", "Recordings")])
+        self.assertEqual(parts, [("Audio", "Target voice (used by both)"), ("Audio", "Game Dialogue (copies of stock lines)"),
+                                 ("Audio", "Modded Dialogue (the NPC's own lines)"), ("Audio", "Recordings")])
 
 
 if __name__ == "__main__":

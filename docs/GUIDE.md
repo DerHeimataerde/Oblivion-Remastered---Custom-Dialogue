@@ -5,9 +5,9 @@ start. This guide has every step, setting and log line.
 
 `tools\npc_voice.py` gives one NPC in Oblivion Remastered their own voice. It covers two kinds
 of line:
-- **Stock lines** the NPC speaks: greetings, goodbyes, persuasion, services, rumors, combat and
+- **Game Dialogue**, the stock lines the NPC speaks: greetings, goodbyes, persuasion, services, rumors, combat and
   crime barks. Other NPCs of the same race and sex keep the stock voice.
-- **The NPC's own lines**, the new dialogue in the plugin that adds them, for example a
+- **Modded Dialogue**, the NPC's own lines: the new dialogue in the plugin that adds them, for example a
   follower's talk.
 
 You make the recordings, with any voice tool or a voice actor. The tool joins them to the NPC:
@@ -117,7 +117,10 @@ It opens a page in your browser with everything in this part, in tabs:
   - **Target voice**: the project's `convert_to`, changed and saved here (**▶** plays it). The
     server logs `UI_TARGET_VOICE convert_to=... was=...`.
   - **Made by**: the **project default**, how copies and own lines get their audio (`copies_audio`,
-    `own_audio`): convert, speak or record, as on the Project page.
+    `own_audio`): convert, speak or record, as on the Project page. Set to convert, each kind shows
+    its **source** beside it (`copies_source`, `own_source`), and own lines converted from a voice
+    show a **Source voice** row (`source_voice`: Browse, ▶, Save). Each change is saved at once
+    (`UI_PROJECT_SAVE`).
   - **Recordings** (`recordings`, the Project page's *Recordings* section): what a line set to
     convert or speak does with a recording of its own in the recordings folder (a line set to
     record always uses its recording as it is):
@@ -440,11 +443,15 @@ aren't, e.g. `"ffmpeg": "C:/Tools/ffmpeg/bin/ffmpeg.exe"`.
 | `warn_priorities` | Optional: warn when a copy quest lands on one of these quest priorities. Give your NPC's own dialogue quest priority here. |
 | `plan` | Optional (default `voice-plan.json` beside the project file): where the plan is written and read. Keep it with your mod's source: it holds the form ids. |
 | `work_dir` | Optional (default `work`): a scratch folder for stock recordings, caches and staging. About 1 GB for ~1,000 lines with lip sync. |
-| `copies_audio` | Where the copies' audio comes from: `record` (default: your files) or `convert` (CosyVoice converts the stock recording, or your take; see step 5). |
-| `own_audio` | Where the own lines' audio comes from: `record` (default), `speak` or `convert` (CosyVoice makes it; see step 5). |
+| `copies_audio` | Where the copies' audio comes from: `record` (default: your files), `speak` (the target voice says them) or `convert` (CosyVoice turns `copies_source` into the target voice; see step 5). |
+| `copies_source` | For copies set to `convert`: `stock` (default: the game's recording), `yours` (your take or recording, else the game's) or `stockvoice` (the stock voice says the words anew). |
+| `own_audio` | Where the own lines' audio comes from: `record` (default), `speak` (the target voice says them) or `convert` (CosyVoice turns `own_source` into the target voice; see step 5). |
+| `own_source` | For own lines set to `convert`: `stockvoice` (default: recreated in the stock voice from the line's template), `voice` (`source_voice` says them) or `yours` (your take or recording). |
+| `target_voice` | `clip` (default): the lines are made in the `convert_to` voice. `stock`: they stay in the NPC's stock voice and nothing is converted (see step 5). |
+| `source_voice` | For `own_source` `voice`: one audio file of the voice that says the own lines before they are converted (one speaker, about 4-15 s of plain speech). |
 | `recordings` | A line set to convert or speak that has a recording of its own: `ignore` (default: the line is generated; the recording is a sample to pick), `as_is` (its recording, as it is) or `convert` (its recording converted into the target voice). |
 | `audio_dir` | Optional (default `recordings`): where your recordings are, one folder or a list of folders. A recording here wins over a generated one. Not needed when every line is generated. |
-| `takes_dir` | Optional (default `takes`), for `convert`: your takes (`<file_key>.<ext>`, any voice) to turn into the target voice. |
+| `takes_dir` | Optional (default `takes`), for `convert` from `yours`: your takes (`<file_key>.<ext>`, any voice) to turn into the target voice. |
 | `convert_to` | For `convert` and `speak`: one audio file of the voice the NPC should have, e.g. `voice\stella-sample.wav` (relative to the project file). One speaker, about 4-15 s of plain speech, no music, echo or noise; WAV or FLAC best. Every generated line takes this voice: its sound, not its words or mood. Only a voice you have the rights to. |
 | `build_to` | `project` (default): the build goes into the project's `output` folder. `folder`: into `mod_dir`. A project file that names `mod_dir` without `build_to` builds into `mod_dir`, as before. |
 | `mod_dir` | With `build_to` `folder`: your voice mod's own folder, which the build writes, in MO2 layout: the tool creates `Data` and `Paks` in it. A new folder, never the NPC mod's (the build refuses a folder holding `npc_plugin`). It can be a folder in MO2's `mods`, but then close the game before every build. |
@@ -566,8 +573,10 @@ of the speech. Words in round brackets are kept unless they start with a directi
   `spoken` runs again. When the NPC mod later changes a line you edited, `spoken` logs
   `SPOKEN_TEXT_CHANGED key=...` and the Lines tab marks it *text changed*.
 - `generate` speaks these words; it cleans the text itself if this step hasn't run. A line set
-  to `speak` with nothing to say is left out (`GEN_MISSING ... reason=nothing_to_say`). Copies
-  are converted from their stock recording, so for them the words only guide your recording.
+  to `speak` (or to convert from spoken words) with nothing to say is left out (`GEN_MISSING ...
+  reason=nothing_to_say`). Copies converted from their stock recording keep its words, so for
+  them the words only guide your recording; copies set to `speak` or to convert from
+  `stockvoice` say them.
 
 ### Editing the whole script outside the tool
 
@@ -623,30 +632,56 @@ everything and then record, or pick a recording for, the lines you don't like. A
 one of the line's samples, used only when picked (a file dropped on the Lines page is picked for
 you).
 
-**Copies (stock lines), `copies_audio`:**
+Each kind has three ways, the same for both:
 
 | Way | What happens |
 |---|---|
 | `record` (default) | You record or supply a file per line. |
-| `convert` | CosyVoice turns the game's **stock recording** of the line into the target voice: the same words, timing and acting, a new voice. Or your take of the line, if there's one in `takes_dir`. |
+| `speak` | The **target voice says the line's words** (CosyVoice's text to speech, with the Clean the spoken text step's words). Nothing is converted. |
+| `convert` | CosyVoice turns a **source** into the target voice: the source's words, timing and acting, the target's voice. The source is chosen per kind (below). |
 
-**Own lines (the NPC plugin's new lines), `own_audio`:** these have no stock recording.
+**The source of convert, for Game Dialogue (copies of stock lines), `copies_source`:**
 
-| Way | What happens |
+| Source | What is converted |
 |---|---|
-| `record` (default) | You record or supply a file per line. |
-| `speak` | The stock voice says the line: CosyVoice copies the voice and acting of the stock line the new line is built on (its template), has it say the new words, then converts that into the target voice. The middle step (the stock voice saying it) is kept in `<work_dir>\tts\styled\`. |
-| `convert` | CosyVoice turns **your take** (`takes_dir`) into the target voice: you act the line in any voice, it comes out in the NPC's. |
+| `stock` (default) | The game's **stock recording** of the line: the same words, timing and acting, a new voice. |
+| `yours` | **Your take** of the line (`takes_dir`), else **your recording** of it (the recordings folder), in any voice; a line with neither is converted from the game's recording. |
+| `stockvoice` | The stock voice says the words anew, acted like the line's own recording (for lines whose words you changed: the Clean the spoken text step, or ✎ words). |
 
-Copies can be `speak` too: CosyVoice reads the copy's words in the target voice, acted like its
-stock recording. `convert` keeps that recording's timing and acting more closely; `speak` is for
-when the words were changed (the Clean the spoken text step, or ✎ words) or `convert` keeps too
-much of the old voice. The Lines page sets both ways above its table.
+**The source of convert, for Modded Dialogue (the NPC plugin's own lines), `own_source`:** these have
+no stock recording.
 
-For a follower with new dialogue, a good start is `"copies_audio": "convert"` and
-`"own_audio": "speak"`: every stock line keeps the game's acting, and every new line is spoken
-with a matching emotion, all in one voice. Generated lines go to `<work_dir>\vc` (convert) and
-`<work_dir>\tts` (speak), and count without listing those folders anywhere.
+| Source | What is converted |
+|---|---|
+| `stockvoice` (default) | The line **recreated in the stock voice**: CosyVoice copies the voice and acting of the stock line the new line is built on (its template), has it say the new words, then converts that into the target voice. The middle step is kept as the line's `stockvoice` sample. |
+| `voice` | A **source voice** (`source_voice`: a voice clip) says the line, then that is converted into the target voice. Kept as the line's `voice-<clip>` sample. |
+| `yours` | **Your take** (`takes_dir`) or recording of the line: you act it in any voice, it comes out in the NPC's. |
+
+The target voice is the same for both kinds: speak has it say the lines, convert turns its
+source into it. It is a voice clip (`convert_to`), or, with `target_voice` `stock`, the NPC's
+own **stock voice**: then nothing is converted. Modded Dialogue (speak or convert) and Game
+Dialogue set to speak are said by the stock voice (recreated from the stock line each is built
+on), and that take is the line's audio as it is (its `stockvoice` sample); a sample picked on
+the Lines page is used as it is. Game Dialogue would come out as the game already has it, so
+`no_copies` is turned on (the Project page ticks and locks it; the command line logs
+`PROJECT_NO_COPIES target_voice=stock`): run Plan the lines again to drop the copies. Back on a
+clip, `no_copies` stays as it is: untick it to copy the game's lines again. The
+sources, `convert_to` and the takes folder are not used then. Make the audio logs
+`GEN_TARGET voice=stock` and `GEN_OK ... source=stockvoice converted=no` per line. On the Lines
+page the **Target voice** row chooses *a voice clip* or *the NPC's stock voice*. The Lines page sets the ways and sources above its table (**Made by**,
+and **Source voice** when own lines convert from a voice).
+
+For a follower with new dialogue, a good start is copies `convert` from `stock` and own lines
+`convert` from `stockvoice`: every stock line keeps the game's acting, and every new line is
+acted like a stock line with a matching emotion, all in one voice. `speak` is quicker and needs
+no stock references, but its acting is the target clip's. Generated lines go to
+`<work_dir>\vc` (converted from a recording) and `<work_dir>\tts` (spoken, or converted from
+speech), and count without listing those folders anywhere.
+
+A project file from 1.0.0 is read as it was made: there, `speak` was the stock voice saying the
+words, then converted. A project naming no source with `speak` is read as `convert` from
+`stockvoice`, and an own-line `convert` as `convert` from `yours`; the log says
+`PROJECT_AUDIO_MIGRATED`, and the page shows it so and saves it so.
 
 **Recording.** Name each file `<file_key>.<ext>` and put it in `audio_dir`, or use the page's
 Lines tab: a line's **samples** panel records from your microphone or takes a file, and files
@@ -685,8 +720,9 @@ stock references (step 4):
 python -I tools\npc_voice.py generate --project my-npc.json
 ```
 
-It logs `GEN_OK key=... mode=convert|speak` per line, `GEN_MISSING` for a line set to convert
-that has no take (or whose chosen sample is gone: `reason=no_sample`), `GEN_SAMPLE_CHANGED
+It logs `GEN_OK key=... mode=convert|speak source=...` per line (`source=target` for speak),
+`GEN_MISSING` for a line set to convert from yours that has no take (`reason=no_take`), from a
+voice with no clip (`reason=no_source_voice`), or whose chosen sample is gone (`reason=no_sample`), `GEN_SAMPLE_CHANGED
 lines=N` for lines converted before from another sample (made again), and ends with `GEN_DONE
 converted=N spoken=N kept=N skipped=N missing=N failed=N`. More in [Generating the audio with CosyVoice 3](#generating-the-audio-with-cosyvoice-3).
 
@@ -830,15 +866,21 @@ make speech in a voice they hear in a short sample. `generate` uses it two ways:
   the silence the stock recordings have before and after the speech (cut, or padded where it
   has less), so it starts and stops as the game's lines do: `GEN_EDGES lead_s= tail_s= from=project|default`.
   A pop at the edges (as clean up finds them) is silenced first: `POP_REMOVED file= at_s=<start>-<end>`.
-- **Speak** (own lines; text to speech, then convert): CosyVoice speaks the text using the
+- **Speak** (text to speech): the target voice says the words (CosyVoice's instruct mode, with
+  the target clip as the voice: no transcript of it needed). Nothing is converted. The speech is
+  kept as the line's `voice-<target clip>` sample, and used again while it is there (`--force`
+  makes it anew): `GEN_OK ... mode=speak source=target voice=<clip> reused=yes|no`.
+- **The stock voice, as convert's source** (`stockvoice`): CosyVoice speaks the text using the
   borrowed stock line's recording as its example, so it copies that line's emotion and pace (an
   Anger line comes out angry). That take, in the stock voice, is then converted to the target
-  voice. A take whose
-  length doesn't fit its text (a word skipped or repeated) is made again, up to 4 times
-  (`STYLED_RETRY`).
+  voice. A take whose length doesn't fit its text (a word skipped or repeated) is made again, up
+  to 4 times (`STYLED_RETRY`).
+- **A source voice, as convert's source** (`voice`): the `source_voice` clip says the text, then
+  that is converted to the target voice (`SAMPLE_OK ... name=voice-<clip>`).
 
-Settings: `copies_audio`, `own_audio`, `convert_to` (the target voice: a few seconds of clean
-speech, ideally in the delivery you want most), `takes_dir` (for converting your takes). Only use
+Settings: `copies_audio`, `own_audio`, `copies_source`, `own_source`, `source_voice`, `convert_to`
+(the target voice: a few seconds of clean speech, ideally in the delivery you want most),
+`takes_dir` (for converting your takes). Only use
 a voice you have the rights to. `references\` holds some freely licensed voices to start from
 (Expresso, VCTK): its README lists them and their licences.
 
@@ -886,8 +928,9 @@ used until it is chosen; choosing it to convert makes `generate` convert it into
 (`vc\<file_key>.wav` for a recording or upload, `tts\<file_key>.wav` for a spoken sample). Every
 conversion `generate` makes is also kept as a sample, `conv-<sample>-to-<voice>.wav` (a hard link to
 the line's audio: no extra space), so it stays to choose after the line is converted again; GEN_OK
-says `kept_as=<name>`. A line made by speak keeps its stock voice sample there too, so a new target voice only redoes the
-conversion. The older `audition\<clip>\` files show up as samples (*old audition*).
+says `kept_as=<name>`. A line converted from the stock voice or a source voice keeps that speech
+as a sample there too, so a new target voice only redoes the conversion; a line spoken by the
+target voice keeps its speech as its `voice-<target clip>` sample. The older `audition\<clip>\` files show up as samples (*old audition*).
 
 **Changing the target voice.** `generate` records the voice clip each line was made in
 (`<work_dir>\generated-voices.json`: the clip's path and a hash of its content, so a renamed clip
@@ -935,7 +978,8 @@ python -I tools\npc_voice_ui.py                              the web page
 | UAssetGUI fails, or assets come out empty | Check the mappings file is where the Setup tab says (`Data\Mappings\OblivionRemastered.usmap` beside a portable UAssetGUI, else `%LOCALAPPDATA%\UAssetGUI\Mappings\`) and was made from the game version you have. |
 | The page says "bad key" | Open the address the window printed (`UI_READY version=... url=...`): the key is in it. |
 | `CosyVoice is not installed` | Install it (tools, item 6), or give `cosyvoice_root` and `model_dir`. |
-| `GEN_MISSING ... reason=no_take` | The line is set to `convert` but has no take in `takes_dir`: add one, or set it to `speak` or `record`. |
+| `GEN_MISSING ... reason=no_take` | The line is set to `convert` from `yours` but has no take in `takes_dir` or recording: add one, or choose another source. |
+| `GEN_MISSING ... reason=no_source_voice` | Own lines are set to `convert` from `voice` but `source_voice` names no clip that exists: choose one (Lines page, **Source voice**). |
 | `npc_voice: error: lipsync needs numpy` | Install numpy into the Python you run (see the tools); a `--user` install is not seen with `-I`. |
 | `npc_voice: error: ...` | The message names the file or setting. A missing setting reads `missing --audio-dir (on the command line or in the project file)`. |
 
@@ -969,7 +1013,7 @@ The `TESTopicInfo`'s map is keyed by **sex + race + a three-value voice setting*
 Alternate, Beggar). Oblivion has no per-NPC voice types. So every Breton woman says "Good day."
 with the same recording.
 
-## Stock lines: copies
+## Game Dialogue: copies of stock lines
 
 A stock line can't be revoiced for one NPC without changing it for everyone of that race and
 sex. So the tool doesn't change any stock line. It gives the NPC **its own copy** of each stock
@@ -1017,7 +1061,7 @@ NPC:
 Anything else (disposition, cells, quest stages, OR groups, conditions on the target) is kept and
 checked by the game at runtime, exactly as for the stock line.
 
-## Own lines: voiced in place
+## Modded Dialogue: voiced in place
 
 The NPC's own lines are new INFOs that only the NPC's mod uses, so they need no copies and the
 plugin isn't touched. Each is given a dialogue asset and mapped to it in the SyncMap the game

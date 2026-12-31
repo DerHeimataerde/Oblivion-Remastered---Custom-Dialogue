@@ -59,12 +59,14 @@ FIELDS: list[tuple[str, list[tuple[str, str, str]]]] = [
                                "browse to it in the NPC mod's folder, e.g. in MO2's mods\\<NPC mod>. It is only "
                                "read."),
         ("npc", "npc", "The NPC to voice: choose them from the plugin's NPCs (their editor id is saved)."),
-        ("copies_plugin", "choice", "Where the copies of stock lines go. new: an add-on plugin of their own "
-                                    "(output_plugin), which the player ticks. npc: a copy of the NPC mod's plugin "
-                                    "with the copies added, which replaces it (your mod below the NPC mod in MO2; "
-                                    "a modded NPC only; shipping it needs the NPC author's permission)."),
-        ("output_plugin", "text", "copies_plugin new: file name of the add-on plugin the tool writes, e.g. My NPC "
-                                  "Voice.esp. npc: the NPC plugin's name is used."),
+        ("copies_plugin", "choice", "Where the copies of stock lines go.\nnew = an add-on plugin "
+                                    "of their own (output_plugin), which the player ticks.\nnpc = "
+                                    "a copy of the NPC mod's plugin with the copies added, which "
+                                    "replaces it (your mod below the NPC mod in MO2; a modded NPC "
+                                    "only; shipping it needs the NPC author's permission)."),
+        ("output_plugin", "text", "The add-on plugin's file name, by copies_plugin:\nnew = the "
+                                  "file name of the add-on plugin the tool writes, e.g. My NPC "
+                                  "Voice.esp.\nnpc = the NPC plugin's name is used."),
         ("prefix", "text", "A short unique word naming the copy quests, dialogue assets and events."),
         ("container", "text", "The name of your paks, without _P. Unique in the player's load order."),
         ("npc_syncmap", "path", "With own lines (or copies_plugin npc): the NPC mod's own "
@@ -83,42 +85,69 @@ FIELDS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("own_quests", "list", "Only own lines from these quests (editor ids). Empty: all."),
         ("no_copies", "bool", "No stock lines, only own lines (no add-on plugin then)."),
     ]),
-    ("Audio: Stock lines (copies)", [
-        ("copies_audio", "choice", "convert = CosyVoice turns the game's recording of the line into the target "
-                                   "voice: the same words, timing and acting, a new voice (your take of the line, "
-                                   "in the takes folder, is converted instead when there is one). speak = the stock "
-                                   "voice says the words anew (CosyVoice copies it from the line's own recording, "
-                                   "with the Clean the spoken text step's words), then that is converted into the "
-                                   "target voice. record = your own recording of each line (the recordings folder), "
-                                   "used as it is."),
+    ("Audio: Target voice (used by both)", [
+        ("target_voice", "choice", "The voice the lines are made in:\nclip = the voice clip below "
+                                   "(convert_to): speak has it say the lines, convert turns its source into "
+                                   "it.\nstock = the NPC's stock voice: nothing is converted. Modded Dialogue, "
+                                   "and Game Dialogue set to speak, are said by the stock voice (recreated from "
+                                   "the stock line each is built on); Game Dialogue set to convert keeps the "
+                                   "game's recording."),
+        ("convert_to", "path", "One audio file of the voice the NPC should have, e.g. voice\\stella-sample.wav: "
+                               "one speaker, about 4-15 s of plain speech, no music, echo or noise (WAV or FLAC "
+                               "best). speak has this voice say the lines; convert turns its source into this "
+                               "voice. Every generated line takes this voice. Only use a voice you have the "
+                               "rights to."),
     ]),
-    ("Audio: The NPC's own lines", [
-        ("own_audio", "choice", "These lines have no stock recording. speak = the stock voice says them: "
-                                "CosyVoice copies the voice and acting of the stock line each is built on (its "
-                                "template: ▶ template on the Lines page), has it say this line's words, then "
-                                "converts that into the target voice. convert = your own take of the line (the "
-                                "takes folder, in any voice, you act it) converted into the target voice. record "
-                                "= your own recording of each line (the recordings folder), used as it is."),
+    ("Audio: Game Dialogue (copies of stock lines)", [
+        ("copies_audio", "choice", "How Game Dialogue gets its audio:\nconvert = CosyVoice turns a "
+                                   "source (copies_source) into the target voice: the same words, "
+                                   "timing and acting, a new voice.\nspeak = the target voice says "
+                                   "each line's words anew (CosyVoice's text to speech, with the "
+                                   "Clean the spoken text step's words): nothing is "
+                                   "converted.\nrecord = your own recording of each line (the "
+                                   "recordings folder), used as it is."),
+        ("copies_source", "choice", "convert's source for Game Dialogue:\nstock = the game's "
+                                    "recording of the line.\nyours = your take of the line (the "
+                                    "takes folder) or your recording of it (the recordings "
+                                    "folder), in any voice; a line with neither uses the game's "
+                                    "recording.\nstockvoice = the stock voice says the words anew, "
+                                    "acted like the line's own recording (for lines whose words "
+                                    "you changed)."),
     ]),
-    ("Audio: Used by both", [
-        ("convert_to", "path", "One audio file of the voice the NPC should have, for convert and speak, e.g. "
-                               "voice\\stella-sample.wav: one speaker, about 4-15 s of plain speech, no music, "
-                               "echo or noise (WAV or FLAC best). Every generated line takes this voice. Only use "
-                               "a voice you have the rights to."),
+    ("Audio: Modded Dialogue (the NPC's own lines)", [
+        ("own_audio", "choice", "How Modded Dialogue gets its audio (these lines have no stock "
+                                "recording):\nspeak = the target voice says each line's words "
+                                "(CosyVoice's text to speech): nothing is converted.\nconvert = "
+                                "CosyVoice turns a source (own_source) into the target "
+                                "voice.\nrecord = your own recording of each line (the recordings "
+                                "folder), used as it is."),
+        ("own_source", "choice", "convert's source for Modded Dialogue:\nstockvoice = the line "
+                                 "recreated in the stock voice: CosyVoice copies the voice and "
+                                 "acting of the stock line it is built on (its template: \u25b6 "
+                                 "template on the Lines page) and has it say this line's "
+                                 "words.\nvoice = a source voice (source_voice) says the "
+                                 "words.\nyours = your take (the takes folder) or recording (the "
+                                 "recordings folder) of the line, in any voice: you act it."),
+        ("source_voice", "path", "own_source voice: one audio file of the voice that says the own lines before "
+                                 "they are converted into the target voice: one speaker, about 4-15 s of plain "
+                                 "speech (WAV or FLAC best). Its acting and timing carry over, its voice doesn't."),
     ]),
     ("Audio: Recordings", [
-        ("recordings", "choice", "What a line set to convert or speak does with a recording of its own (your "
-                                 "recordings folder; a line set to record always uses its recording as it is). "
-                                 "ignore = not used: the line is generated; the recording is one of its samples on "
-                                 "the Lines page, used only if you pick it. as_is = the recording is used as it "
-                                 "is. convert = the recording is converted into the target voice (your words, "
-                                 "timing and acting; generate makes it). Lines without a recording are generated "
-                                 "either way. A sample picked for a line on the Lines page wins over this."),
+        ("recordings", "choice", "What a line set to convert or speak does with a recording of "
+                                 "its own (your recordings folder; a line set to record always "
+                                 "uses its recording as it is):\nignore = not used: the line is "
+                                 "generated; the recording is one of its samples on the Lines "
+                                 "page, used only if you pick it.\nas_is = the recording is used "
+                                 "as it is.\nconvert = the recording is converted into the target "
+                                 "voice (your words, timing and acting; generate makes it).\nLines "
+                                 "without a recording are generated either way. A sample picked "
+                                 "for a line on the Lines page wins over this."),
     ]),
     ("Output", [
-        ("build_to", "choice", "project: the build goes into the project's output folder (see Where things go); "
-                               "copy it into MO2 or zip it on the Release page. folder: straight into mod_dir, "
-                               "e.g. a folder in MO2's mods, to test without copying (close the game first)."),
+        ("build_to", "choice", "Where the build goes:\nproject = the project's output folder (see "
+                               "Where things go); copy it into MO2 or zip it on the Release "
+                               "page.\nfolder = straight into mod_dir, e.g. a folder in MO2's "
+                               "mods, to test without copying (close the game first)."),
         ("mod_dir", "dir", "build_to folder: the folder the build writes (Data, Paks), e.g. MO2's mods\\<NPC> "
                            "Voice. Never the NPC mod's own folder: that one is only read (npc_plugin)."),
     ]),
@@ -126,7 +155,8 @@ FIELDS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("game_dir", "dir", "The game's install folder. Found by itself for Steam and the Xbox app."),
         ("pak_folder", "text", "Optional: a subfolder inside the built mod's Paks\\~mods for the paks, e.g. "
                                "your Nexus mod id (it moves with the mod folder)."),
-        ("loudness", "choice", "stock: match each line to its stock recording's loudness. none: keep yours."),
+        ("loudness", "choice", "stock = match each line to its stock recording's loudness.\nnone = "
+                               "keep yours."),
         ("jobs", "int", "Lines built at once (default 4)."),
         ("warn_priorities", "ints", "Warn when a copy quest lands on these quest priorities (your NPC's "
                                     "dialogue quest priority)."),
@@ -149,9 +179,13 @@ _NO_OWN = ({"own_lines": [False]}, "own_lines is off")
 _ALL_RECORDED = [({"copies_audio": ["record"], "own_audio": ["record"]}, "every line is recorded: CosyVoice isn't used"),
                  ({"no_copies": [True], "own_audio": ["record"]}, "every line is recorded: CosyVoice isn't used"),
                  ({"own_lines": [False], "copies_audio": ["record"]}, "every line is recorded: CosyVoice isn't used")]
-_NO_TAKES = [({"copies_audio": ["record", "speak"], "own_audio": ["record", "speak"]}, "nothing is set to convert"),
-             ({"no_copies": [True], "own_audio": ["record", "speak"]}, "nothing is set to convert"),
-             ({"own_lines": [False], "copies_audio": ["record", "speak"]}, "nothing is set to convert")]
+# takes are converted only from a convert set to the source yours (and as samples picked on the Lines page)
+_COPIES_NO_TAKES = [{"no_copies": [True]}, {"copies_audio": ["record", "speak"]},
+                    {"copies_source": ["stock", "stockvoice"]}]
+_OWN_NO_TAKES = [{"own_lines": [False]}, {"own_audio": ["record", "speak"]}, {"own_source": ["stockvoice", "voice"]}]
+_STOCK_TARGET = ({"target_voice": ["stock"]}, "target_voice is stock: nothing is converted")
+_NO_TAKES = [(dict(c, **o), "no convert has the source yours") for c in _COPIES_NO_TAKES for o in _OWN_NO_TAKES] \
+    + [_STOCK_TARGET]
 UNUSED: dict[str, list[tuple[dict[str, list[Any]], str]]] = {
     "copies_plugin": [_NO_COPIES],
     "output_plugin": [({"copies_plugin": ["npc"]}, "copies_plugin is npc: the copies go into a copy of the NPC's "
@@ -162,7 +196,12 @@ UNUSED: dict[str, list[tuple[dict[str, list[Any]], str]]] = {
     "dial_types": [_NO_COPIES], "topics": [_NO_COPIES], "quests": [_NO_COPIES], "copies_audio": [_NO_COPIES],
     "warn_priorities": [_NO_COPIES],
     "own_quests": [_NO_OWN], "own_audio": [_NO_OWN],
-    "convert_to": _ALL_RECORDED, "cosyvoice_root": _ALL_RECORDED, "model_dir": _ALL_RECORDED,
+    "copies_source": [_NO_COPIES, _STOCK_TARGET, ({"copies_audio": ["record", "speak"]}, "copies_audio isn't convert")],
+    "own_source": [_NO_OWN, _STOCK_TARGET, ({"own_audio": ["record", "speak"]}, "own_audio isn't convert")],
+    "source_voice": [_NO_OWN, _STOCK_TARGET, ({"own_audio": ["record", "speak"]}, "own_audio isn't convert"),
+                     ({"own_source": ["stockvoice", "yours"]}, "own_source isn't voice")],
+    "convert_to": _ALL_RECORDED + [_STOCK_TARGET],
+    "cosyvoice_root": _ALL_RECORDED, "model_dir": _ALL_RECORDED, "target_voice": _ALL_RECORDED,
     "recordings": _ALL_RECORDED,
     "where:takes_dir": _NO_TAKES,  # "where:<name>": a row of "Where things go", not a field
     "mod_dir": [({"build_to": ["project"]}, "build_to is project: the build goes into the project's output "
@@ -174,6 +213,8 @@ UNUSED: dict[str, list[tuple[dict[str, list[Any]], str]]] = {
 # UNUSED. npc_plugin_file is npc_plugin's file name in lower case. The page sets and locks the value;
 # saving sets it too.
 FIXED: dict[str, list[tuple[dict[str, list[Any]], Any, str]]] = {
+    "no_copies": [({"target_voice": ["stock"]}, True,
+                   "target_voice is stock: the game's lines would stay as they are, so none are copied")],
     "copies_plugin": [({"npc_plugin_file": ["oblivion.esm"]}, "new",
                        "a stock NPC: Oblivion.esm is the game's own file and can't be replaced, so the copies go "
                        "in a new plugin")],
@@ -267,7 +308,7 @@ def read_project(path: Path) -> dict[str, Any]:
 def page_settings(raw: dict[str, Any]) -> dict[str, Any]:
     """The settings as the page shows them: a project naming mod_dir without build_to builds there
     (npc_voice reads it so), which the page shows as build_to folder."""
-    out = dict(raw)
+    out = nv.migrate_audio(raw)  # a project from before convert had a source: shown as it was made
     if raw.get("mod_dir") and "build_to" not in raw:
         out["build_to"] = "folder"
     return out
@@ -507,7 +548,12 @@ def line_choice(info: dict[str, Any], key: str, chosen: bool = True) -> dict[str
         job = info["jobs"].get(key, {})
     if not job or job.get("skip") in ("recorded_mode", "has_recording"):  # the recording, if any
         return {"sample": "recording" if key in info["recorded"] else None, "use": "as_is", "explicit": False}
-    return {"sample": job.get("sample"), "use": "convert", "explicit": False}
+    if job.get("skip") == "as_is" or job.get("as_is"):  # target_voice stock: kept in the stock voice, as it is
+        return {"sample": job.get("sample"), "use": "as_is", "explicit": False}
+    out = {"sample": job.get("sample"), "use": "convert", "explicit": False}
+    if job.get("source") == "target":  # speak: the target voice says it (its speech is kept as that sample)
+        out["speak"] = True
+    return out
 
 
 def auditions(work_dir: Path | None) -> dict[str, dict[str, Path]]:
@@ -533,8 +579,9 @@ def lines_report(path: Path) -> dict[str, Any]:
     built = last_log_keys(folder, "build", r"ASSET_OK .*?key=(\S+)")
     built.update(last_log_keys(folder, "assets", r"ASSET_OK .*?key=(\S+)"))
     failed = last_log_keys(folder, "generate", r"GEN_FAIL key=(\S+)")
-    target = project_args(path, "generate").convert_to
-    current = nv.voice_record(target) if target else None
+    generating = project_args(path, "generate")
+    target = generating.convert_to
+    current = nv.target_record(generating) if target or nv.stock_target(generating) else None
     voices = nv.line_voices(args.work_dir) if args.work_dir else {}
     rows = []
     for entry, response in info["lines"]:
@@ -568,6 +615,7 @@ def lines_report(path: Path) -> dict[str, Any]:
             "spoken_edited": bool(said and said["edited"]), "spoken_text_changed": bool(said and said["text_changed"]),
             "made_in": Path(made["voice"]).stem if made else None,
             "made_from": made.get("sample") if made else None,
+            "made_by": made.get("source") if made else None,  # target: spoken by the target voice, not converted
             "samples": samples_report(info["samples"].get(key, {}), file, voices.get(key)), "choice": choice,
             "default": choice if not choice["explicit"] else line_choice(info, key, chosen=False),
             "play_line": line_playback(info, key)[1],
@@ -576,7 +624,9 @@ def lines_report(path: Path) -> dict[str, Any]:
             "other_voice": bool(made and current and not nv.same_voice(made, current)),
         })
     return {"rows": rows, "modes": {"copy": nv.line_audio_mode(args, "copy"), "own": nv.line_audio_mode(args, "own")},
-            "target_voice": Path(target).stem if target else None,
+            "sources": {"copy": nv.line_source(args, "copy"), "own": nv.line_source(args, "own")},
+            "target_voice": nv.target_label(generating) if target or nv.stock_target(generating) else None,
+            "stock_target": nv.stock_target(generating),
             "audio_dirs": [str(d) for d in nv.audio_dirs(args.audio_dir)]}
 
 
@@ -879,8 +929,9 @@ def step_states(path: Path | None) -> dict[str, Any]:
                 if not j["skip"]]
         made = sum(j["dest"].is_file() for j in jobs)
         out["generate"] = state(made, len(jobs), True, "lines made")
-        target = project_args(path, "generate").convert_to
-        if target and made:
+        generating = project_args(path, "generate")
+        target = generating.convert_to
+        if target and made and not nv.stock_target(generating):
             voices, current = nv.line_voices(work), nv.voice_record(target)
             other = sum(1 for j in jobs if j["dest"].is_file() and not nv.same_voice(voices.get(j["key"]), current))
             if other:
@@ -1282,7 +1333,8 @@ def starter_project(folder: Path, name: str) -> dict[str, Any]:
             "output_plugin": f"{name} Voice.esp", "prefix": f"{stem[:8]}VO", "container": f"{stem}Voice",
             "dial_types": ["Topic", "Combat", "Persuasion", "Detection", "Service", "Misc"],
             "topics": ["HELLO", "GOODBYE", "INFOGENERAL"], "own_lines": True,
-            "copies_audio": "record", "own_audio": "record"}
+            "copies_audio": "record", "own_audio": "record",
+            "copies_source": nv.CONVERT_SOURCES["copy"][0], "own_source": nv.CONVERT_SOURCES["own"][0]}
 
 
 # ---------------------------------------------------------------- HTTP
@@ -1530,6 +1582,9 @@ class Handler(BaseHTTPRequestHandler):
             merged = {k: v for k, v in old.items() if k.startswith("_") or k not in known}
             merged.update({k: v for k, v in settings.items() if k in known and v not in (None, "", [])})
             defaults = setting_defaults()
+            merged = nv.migrate_audio(merged)  # (the page shows an old project migrated: this only covers a bare call)
+            for name in ("copies_source", "own_source"):  # named from now on: speak is then never read as the old speak
+                merged.setdefault(name, defaults[name])
             for name in FIXED:  # e.g. copies_plugin new for a stock NPC
                 fixed = fixed_value(name, merged, defaults)
                 if fixed and merged.get(name, defaults.get(name)) != fixed[0]:

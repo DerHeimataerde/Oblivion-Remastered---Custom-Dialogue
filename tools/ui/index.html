@@ -62,6 +62,8 @@ code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px;
 .fields { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 10px 16px; align-items: start; }
 .fields label.name { padding-top: 6px; font-weight: 600; }
 .fields .help { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+.fields .help .opt { margin-top: 2px; }
+.fields .help .opt b { color: var(--ink); font-weight: 600; }
 .fields .ctl { display: flex; gap: 6px; }
 .fields .ctl input[type=text] { flex: 1; }
 details.card > summary { cursor: pointer; list-style: none; }
@@ -232,7 +234,7 @@ ul.tight { margin: 6px 0; padding-left: 20px; }
   <div class="card">
     <h3>CosyVoice 3 (optional)</h3>
     <p class="muted" style="margin-top:0">Only needed to <b>generate</b> the voice instead of recording it: converting stock
-    recordings or your takes to a target voice, or speaking the NPC's own lines with emotion and converting them. About 12 GB
+    recordings or your takes to a target voice, or having the target voice speak the lines. About 12 GB
     to download (the program, its Python packages and the model). An NVIDIA graphics card makes it about 5–10 s a
     line; without one it runs, slowly.</p>
     <div class="row"><span id="cosyStatus" class="chip">…</span>
@@ -312,6 +314,9 @@ ul.tight { margin: 6px 0; padding-left: 20px; }
   on this page to add them all at once.</div>
   <div class="toolbar voicebar" id="targetBar">
     <span class="vlabel"><b>Target voice</b></span>
+    <select id="targetKind" title="target_voice: the voice the lines are made in">
+      <option value="clip">a voice clip</option>
+      <option value="stock">the NPC's stock voice (nothing converted)</option></select>
     <input type="text" id="targetVoice" placeholder="a voice clip: the voice the lines are made in (the project's convert_to)" style="flex:1">
     <button class="btn small" id="targetBrowse">Browse</button>
     <button class="btn small" id="targetPlay" title="listen to the saved target voice clip">▶</button>
@@ -320,14 +325,30 @@ ul.tight { margin: 6px 0; padding-left: 20px; }
   </div>
   <div class="toolbar voicebar" id="modeBar">
     <span class="vlabel"><b>Made by</b></span>
-    <label id="modeCopyBox">Copies <select id="modeCopy" title="copies_audio: how the copied stock lines get their audio">
-      <option value="convert">convert: the game's recording → target voice</option>
-      <option value="speak">speak: stock voice says the words → target voice</option>
+    <label id="modeCopyBox">Game Dialogue <select id="modeCopy" title="copies_audio: how the copied stock lines get their audio">
+      <option value="convert">convert: a source → target voice</option>
+      <option value="speak">speak: the target voice says the words</option>
       <option value="record">record: your recordings, as they are</option></select></label>
-    <label id="modeOwnBox">Own lines <select id="modeOwn" title="own_audio: how the NPC's new lines get their audio">
-      <option value="speak">speak: stock voice says the words → target voice</option>
-      <option value="convert">convert: your own take → target voice</option>
+    <label id="srcCopyBox">source <select id="srcCopy" title="copies_source: what convert turns into the target voice for the copies">
+      <option value="stock">the game's recording</option>
+      <option value="yours">your takes or recordings (else the game's recording)</option>
+      <option value="stockvoice">the stock voice says the words anew</option></select></label>
+    <label id="modeOwnBox">Modded Dialogue <select id="modeOwn" title="own_audio: how the NPC's new lines get their audio">
+      <option value="speak">speak: the target voice says the words</option>
+      <option value="convert">convert: a source → target voice</option>
       <option value="record">record: your recordings, as they are</option></select></label>
+    <label id="srcOwnBox">source <select id="srcOwn" title="own_source: what convert turns into the target voice for the own lines">
+      <option value="stockvoice">the stock voice, recreated from the line's template</option>
+      <option value="voice">a source voice says the words</option>
+      <option value="yours">your takes or recordings</option></select></label>
+  </div>
+  <div class="toolbar voicebar" id="sourceBar" style="display:none">
+    <span class="vlabel"><b>Source voice</b></span>
+    <input type="text" id="sourceVoice" placeholder="a voice clip that says the own lines before they are converted (the project's source_voice)" style="flex:1">
+    <button class="btn small" id="sourceBrowse">Browse</button>
+    <button class="btn small" id="sourcePlay" title="listen to the saved source voice clip">▶</button>
+    <button class="btn small primary" id="sourceSave" disabled title="save it to the project as source_voice">Save</button>
+    <span class="muted" id="sourceNote"></span>
   </div>
   <div class="toolbar voicebar" id="recBar">
     <span class="vlabel"><b>Recordings</b></span>
@@ -361,7 +382,7 @@ ul.tight { margin: 6px 0; padding-left: 20px; }
     <select id="fStatus">
       <option value="">all</option><option value="missing">no audio</option><option value="recorded">recorded</option>
       <option value="generated">converted</option><option value="other_voice">made in another voice</option>
-      <option value="needs_convert">needs converting</option><option value="chosen">sample chosen</option><option value="warn">length warning</option>
+      <option value="needs_convert">needs making</option><option value="chosen">sample chosen</option><option value="warn">length warning</option>
       <option value="failed">generation failed</option>
     </select>
     <button class="btn" id="reloadLines">Reload</button>
@@ -621,7 +642,7 @@ function renderForm() {
 
 // A group's fields. A field the other settings make unused is greyed out and says why (applyUnused).
 function fieldsHtml(g) {
-  return `<div class="fields">${g.fields.map(f => `<div class="field" data-row="${f.name}"><label class="name" for="f_${f.name}">${esc(f.name)}</label><div>${control(f)}<div class="unused-note"></div><div class="help"${f.kind === "npc" ? ' id="npcInfo"' : ""}>${esc(f.help)}</div></div></div>`).join("")}</div>`;
+  return `<div class="fields">${g.fields.map(f => `<div class="field" data-row="${f.name}"><label class="name" for="f_${f.name}">${esc(f.name)}</label><div>${control(f)}<div class="unused-note"></div><div class="help"${f.kind === "npc" ? ' id="npcInfo"' : ""}>${helpHtml(f.help)}</div></div></div>`).join("")}</div>`;
 }
 function boxCard(c) {
   return `<div class="card"><h3>${esc(c.box)}</h3>${c.groups.map(g => `<div class="part"><h4>${esc(g.part)}</h4>${fieldsHtml(g)}</div>`).join("")}</div>`;
@@ -785,11 +806,12 @@ function applyUnused() {
     if (name === "topics" && !fixed && !reason) ({reason, note} = topicsNote());
     if (fixed) {
       SETTINGS[name] = fixed.value;
-      const el = $(`#f_${name}`, row); if (el) el.value = fixed.value;
+      const el = $(`#f_${name}`, row);
+      if (el && el.type === "checkbox") el.checked = !!fixed.value; else if (el) el.value = fixed.value;
     }
     row.classList.toggle("unused", !!reason);
     $$("input, select, button", row).forEach(el => el.disabled = !!(reason || fixed));
-    $(".unused-note", row).textContent = fixed ? `Fixed to ${fixed.value}: ${fixed.reason}.` : reason ? `Not used: ${reason}.` : note;
+    $(".unused-note", row).textContent = fixed ? `Fixed to ${fixed.value === true ? "on" : fixed.value === false ? "off" : fixed.value}: ${fixed.reason}.` : reason ? `Not used: ${reason}.` : note;
   }
   markDirty();
 }
@@ -943,15 +965,23 @@ const STEPS = [
   {cmd: "plan", title: "Plan the lines", text: "Picks the stock lines your NPC can say and their own lines, and writes the plan and the script (one row per audio file to make). Safe to run again: lines keep their ids."},
   {cmd: "spoken", title: "Clean the spoken text", text: "Takes stage directions such as *LAUGH*, [Gasp!] or <sobbing> out of the words CosyVoice speaks and you read when recording; a laugh or a gasp becomes a laugh or a breath in generated speech. The subtitles keep the text as written. Check or change any line's words on the Lines page (✎ words): your changes are kept when this runs again."},
   {cmd: "audio", title: "Fetch the stock references", text: "Pulls each line's stock recording from the game: its loudness and length, and the source for converting and for lip sync."},
-  {cmd: "generate", title: "Make the audio", text: "Record each line on the Lines page, or let CosyVoice make it (the Audio box of the Project page: a part for stock lines, one for own lines). This runs CosyVoice for the lines set to convert or speak that have no recording."},
+  {cmd: "generate", title: "Make the audio", text: "Record each line on the Lines page, or let CosyVoice make it (the Audio box of the Project page: a part for stock lines, one for own lines). This runs CosyVoice for the lines set to convert (a source turned into the target voice) or speak (the target voice says the words)."},
   {cmd: "check", title: "Check the audio", text: "Lists lines with no file, two files, or a length far from the stock line's."},
   {cmd: "lipsync", title: "Mouth movement", text: "Retimes the stock lip sync to your audio, and makes it from the audio for own lines. The first run trains a small model (about 10 minutes)."},
   {cmd: "build", title: "Build the mod", text: "Writes the plugin, the paks, the SyncMaps and the timing files into the mod folder. About 3 s a line."},
 ];
+// A setting's help: one line per option ("name = what it does"), the option's name in bold.
+function helpHtml(text) {
+  return String(text || "").split("\n").map((line, i) => {
+    const m = /^([\w.]+) = ([^]*)$/.exec(line);
+    return m ? `<div class="opt"><b>${esc(m[1])}</b> = ${esc(m[2])}</div>` : i ? `<div class="opt">${esc(line)}</div>` : esc(line);
+  }).join("");
+}
 function modesText() {
   if (!SETTINGS) return "";
   const c = SETTINGS.copies_audio || "record", o = SETTINGS.own_audio || "record";
-  return `copies: ${c} · own lines: ${o}`;
+  const from = (m, s, d) => m === "convert" ? ` from ${s || d}` : "";
+  return `Game Dialogue: ${c}${from(c, SETTINGS.copies_source, "stock")} · Modded Dialogue: ${o}${from(o, SETTINGS.own_source, "stockvoice")}`;
 }
 // The steps "Run every step after the plan" runs (Make the audio only when a mode generates).
 function restSteps() {
@@ -1050,7 +1080,7 @@ function renderSteps() {
     }
     if (s.cmd === "generate") {
       const needs = SETTINGS && ((SETTINGS.copies_audio || "record") !== "record" || (SETTINGS.own_audio || "record") !== "record");
-      extra = `<div class="muted" style="margin-top:4px">${esc(modesText())}${needs && STATUS && !STATUS.tools.cosyvoice.ok ? ' · <span class="badtxt">CosyVoice is not installed (Setup page)</span>' : ""}${needs && SETTINGS && !SETTINGS.convert_to ? ' · <span class="badtxt">set convert_to</span>' : ""}</div>`;
+      extra = `<div class="muted" style="margin-top:4px">${esc(modesText())}${needs && STATUS && !STATUS.tools.cosyvoice.ok ? ' · <span class="badtxt">CosyVoice is not installed (Setup page)</span>' : ""}${needs && SETTINGS && !SETTINGS.convert_to && SETTINGS.target_voice !== "stock" ? ' · <span class="badtxt">set convert_to</span>' : ""}</div>`;
     }
     const summary = waiting ? "waiting: runs after " + title(queue[queue.indexOf(s.cmd) - 1])
       : st ? `${st.when}  ${st.summary.join("\n")}` : "not run yet";
@@ -1109,7 +1139,7 @@ function renderReview() {
   const rows = REVIEW.rows.filter(r => (!kind || r.kind === kind) && (!dirs || r.directions.length) &&
     (!q || [r.key, r.text, r.spoken || "", r.topic, r.quest].join(" ").toLowerCase().includes(q)));
   const groups = new Map();
-  for (const r of rows) { const g = `${r.kind === "own" ? "Own lines" : "Copies"} · ${r.topic}`; (groups.get(g) || groups.set(g, []).get(g)).push(r); }
+  for (const r of rows) { const g = `${r.kind === "own" ? "Modded Dialogue" : "Game Dialogue"} · ${r.topic}`; (groups.get(g) || groups.set(g, []).get(g)).push(r); }
   $("#revCount", el).textContent = REVIEW.error ? "" : `${rows.length} of ${REVIEW.rows.length} lines · ${groups.size} topics`;
   $("#revList", el).innerHTML = REVIEW.error ? `<div class="badtxt">${esc(REVIEW.error)}</div>`
     : !REVIEW.rows.length ? `<div class="muted">${REVIEW.loading ? "reading the plan…" : "the plan has no lines"}</div>`
@@ -1217,6 +1247,7 @@ function renderLines() {
     const c = r.choice || {}, from = r.made_from || c.sample;
     const audio = r.duplicate ? '<span class="chip bad" title="two recordings of this line in the recordings folder">two files</span>'
       : r.file ? (r.source === "recorded" ? `<span class="chip good" title="${esc(r.file)}">${/^conv-/.test(c.sample || "") ? "converted: " : "as is: "}${esc(sampleLabel(c.sample))}</span>`
+                                         : r.made_by === "target" ? `<span class="chip" title="${esc(r.file)}">spoken: ${esc(r.made_in || "target voice")}</span>`
                                          : `<span class="chip" title="${esc(r.file)}">converted: ${esc(sampleLabel(from))}</span>`)
       : r.gen_failed ? '<span class="chip bad">failed</span>'
       : `<span class="chip bad" title="${esc(missingWhy(r))}">no audio</span>`;
@@ -1290,14 +1321,14 @@ function samplesPanel(r, busy, cosy) {
       <span class="actions">
         <button class="btn small" data-play="sample" data-voice="${esc(s.name)}" ${s.missing ? "disabled" : ""}>▶</button>
         ${s.kind === "clean" || s.missing ? "" : `<button class="btn small" data-clean="${esc(s.name)}" ${busy ? "disabled" : ""} title="a cleaned-up copy, as a new sample under this one: rumble and steady background noise taken out, and the silence before and after the speech cut (or padded) to what this voice's stock recordings have">clean up</button>`}
-        ${conv ? "" : `<button class="btn small ${chosen && c.use === "convert" && r.needs_convert ? "primary" : ""}" data-convert="${esc(s.name)}" ${needCosy} title="convert this sample into ${esc(target)} (CosyVoice) and use the conversion: it is kept as an entry under this one">convert → ${esc(target)}</button>`}
+        ${conv || stockTarget() ? "" : `<button class="btn small ${chosen && c.use === "convert" && r.needs_convert ? "primary" : ""}" data-convert="${esc(s.name)}" ${needCosy} title="convert this sample into ${esc(target)} (CosyVoice) and use the conversion: it is kept as an entry under this one">convert → ${esc(target)}</button>`}
         ${s.deletable ? `<button class="btn small x" data-clear="sample" data-voice="${esc(s.name)}" title="${s.kind === "recording" ? "move your recording out of the recordings folder (into _replaced, beside it)" : `delete this ${conv ? "conversion" : "sample"}`}">×</button>` : ""}
       </span></div>`;
   }).join("") : '<div class="muted">No samples yet: make, record or upload one below.</div>';
   return `<div class="samples">${rowsHtml}
     <div class="snew"><span class="muted">New sample:</span>
       <button class="btn small" data-make="stockvoice" ${needCosy} title="the stock voice says the line's words (copied from ${r.kind === "own" ? "its template" : "its own recording"}), not converted">stock voice</button>
-      <button class="btn small" data-make="target" ${needCosy} title="the line spoken straight in the target voice (${esc(target)})">target voice</button>
+      ${stockTarget() ? "" : `<button class="btn small" data-make="target" ${needCosy} title="the line spoken straight in the target voice (${esc(target)})">target voice</button>`}
       <button class="btn small" data-make="audition" ${needCosy} ${aud ? "" : "disabled"} title="${aud ? `the line spoken in the audition voice (${esc(aud.split(/[\\/]/).pop())})` : "choose an audition voice above first"}">audition voice</button>
       <button class="btn small rec" data-rec ${off} title="record the line with your microphone">● record</button>
       <button class="btn small" data-up ${off} title="an audio file of the line, in any voice">upload</button>
@@ -1314,6 +1345,7 @@ function recordingsUse() {
 // What a line's audio is made from, in words: {sample, use} as the server gives it.
 function defaultText(c) {
   if (!c) return "";
+  if (c.speak) return "the target voice says it";
   if (!c.sample) return c.use === "as_is" ? "your recording (none yet)" : "nothing to make it from yet";
   return c.use === "as_is" ? `${sampleLabel(c.sample)}, as it is` : `${sampleLabel(c.sample)} → target voice`;
 }
@@ -1475,16 +1507,21 @@ function lineRunEnded(job) {
 }
 
 // The target voice: the project's convert_to, changed here or on the Project page.
+function stockTarget() { return !!(SETTINGS && SETTINGS.target_voice === "stock"); }
 function showTargetVoice() {
   const input = $("#targetVoice"), saved = (SETTINGS && SETTINGS.convert_to) || "";
   if (document.activeElement !== input && !input.dataset.edited) input.value = saved;
-  const changed = input.value.trim() !== saved;
+  const changed = input.value.trim() !== saved, stock = stockTarget();
   const used = SETTINGS && ((SETTINGS.copies_audio || "record") !== "record" || (SETTINGS.own_audio || "record") !== "record");
-  $("#targetSave").disabled = !PROJECT || !changed;
-  $("#targetPlay").disabled = !saved;
+  $("#targetKind").value = stock ? "stock" : "clip";
+  $("#targetKind").disabled = !PROJECT;
+  input.disabled = stock; $("#targetBrowse").disabled = stock;
+  $("#targetSave").disabled = !PROJECT || !changed || stock;
+  $("#targetPlay").disabled = !saved || stock;
   const note = $("#targetNote");
-  note.className = "muted" + (changed ? " changed" : "");
-  note.textContent = changed ? "not saved yet"
+  note.className = "muted" + (changed && !stock ? " changed" : "");
+  note.textContent = stock ? "the lines stay in the NPC's stock voice: nothing is converted (the clip is kept for later)"
+    : changed ? "not saved yet"
     : !used ? "not used now: every line is set to record (Project page, audio)"
     : "↻ generate and Make the audio make the lines in this voice; the build uses them.";
 }
@@ -1502,9 +1539,16 @@ async function setTargetVoice(value) {
 // How the lines are made (copies_audio, own_audio), as on the Project page.
 function showModes() {
   const s = n => (SETTINGS && SETTINGS[n]) || "record";
+  const src = (n, d) => (SETTINGS && SETTINGS[n]) || d;
+  const copies = !(SETTINGS && SETTINGS.no_copies), own = !!(SETTINGS && SETTINGS.own_lines);
   $("#modeCopy").value = s("copies_audio"); $("#modeOwn").value = s("own_audio");
-  $("#modeCopyBox").style.display = SETTINGS && SETTINGS.no_copies ? "none" : "";
-  $("#modeOwnBox").style.display = SETTINGS && SETTINGS.own_lines ? "" : "none";
+  $("#srcCopy").value = src("copies_source", "stock"); $("#srcOwn").value = src("own_source", "stockvoice");
+  $("#modeCopyBox").style.display = copies ? "" : "none";
+  $("#modeOwnBox").style.display = own ? "" : "none";
+  const stock = stockTarget();  // nothing converted: no source to choose
+  $("#srcCopyBox").style.display = copies && !stock && s("copies_audio") === "convert" ? "" : "none";
+  $("#srcOwnBox").style.display = own && !stock && s("own_audio") === "convert" ? "" : "none";
+  showSourceVoice(own && !stock && s("own_audio") === "convert" && src("own_source", "stockvoice") === "voice");
   const rec = recordingsUse();
   $("#modeRec").value = rec;
   const generates = (!(SETTINGS && SETTINGS.no_copies) && s("copies_audio") !== "record")
@@ -1514,16 +1558,26 @@ function showModes() {
     : {ignore: "a line set to convert or speak is generated even when it has a recording",
        as_is: "a line with a recording uses it as it is; the others are generated",
        convert: "a line with a recording gets it converted into the target voice; the others are generated"}[rec];
+  const speak = "the target voice says each line's words (CosyVoice's text to speech): nothing is converted.";
+  const record = "you record or upload each line; it is used as it is.";
   const how = {
-    copy: {convert: "CosyVoice turns the game's recording of each line into the target voice: the same words, timing and acting.",
-           speak: "the stock voice says each line's words anew (CosyVoice copies it from the line's own recording), then that is turned into the target voice (▶ stock voice plays the middle step).",
-           record: "you record or upload each line; it is used as it is."},
-    own: {speak: "the stock voice says each line: CosyVoice copies the voice and acting of the line's template (▶ template), has it say the new words, then turns that into the target voice (▶ stock voice plays the middle step).",
-          convert: "you act each line yourself (a take in the takes folder, any voice); CosyVoice turns your take into the target voice.",
-          record: "you record or upload each line; it is used as it is."}};
+    copy: {convert: {stock: "CosyVoice turns the game's recording of each line into the target voice: the same words, timing and acting.",
+                     yours: "CosyVoice turns your take (takes folder) or recording (recordings folder) of each line, in any voice, into the target voice; a line with neither is converted from the game's recording.",
+                     stockvoice: "the stock voice says each line's words anew (CosyVoice copies it from the line's own recording), then that is turned into the target voice (▶ stock voice plays the middle step)."},
+           speak, record},
+    own: {convert: {stockvoice: "the line is recreated in the stock voice: CosyVoice copies the voice and acting of the line's template (▶ template), has it say the new words, then turns that into the target voice (▶ stock voice plays the middle step).",
+                    voice: "the source voice says each line (CosyVoice, in the clip's voice), then that is turned into the target voice: the source voice's acting, the target voice.",
+                    yours: "you act each line yourself (a take in the takes folder or a recording, any voice); CosyVoice turns it into the target voice."},
+          speak, record}};
+  const inStock = {copy: {convert: "the game's recording of each line, as it is (the target is the stock voice: nothing is converted).",
+                           speak: "the stock voice says each line's words anew (CosyVoice copies it from the line's own recording), used as it is."},
+                    own: {convert: "the stock voice says each line, recreated from its template (▶ template), used as it is: nothing is converted.",
+                          speak: "the stock voice says each line, recreated from its template (▶ template), used as it is: nothing is converted."}};
+  const said = (kind, mode, source) => mode === "record" ? record : stock ? inStock[kind][mode]
+    : mode === "convert" ? how[kind].convert[source] : how[kind][mode];
   const parts = [];
-  if (!(SETTINGS && SETTINGS.no_copies)) parts.push(`<div><b>Copies</b>: ${esc(how.copy[s("copies_audio")])}</div>`);
-  if (SETTINGS && SETTINGS.own_lines) parts.push(`<div><b>Own lines</b>: ${esc(how.own[s("own_audio")])}</div>`);
+  if (copies) parts.push(`<div><b>Game Dialogue</b>: ${esc(said("copy", s("copies_audio"), src("copies_source", "stock")))}</div>`);
+  if (own) parts.push(`<div><b>Modded Dialogue</b>: ${esc(said("own", s("own_audio"), src("own_source", "stockvoice")))}</div>`);
   parts.push("<div>This is the <b>project default</b>. A line whose sample you picked (its <b>samples</b> button) is made from that instead; <b>use project default</b> there forgets the pick.</div>");
   $("#modeNote").innerHTML = parts.join("");
 }
@@ -1536,6 +1590,32 @@ async function setMode(name, value) {
 }
 $("#modeCopy").onchange = () => setMode("copies_audio", $("#modeCopy").value);
 $("#modeOwn").onchange = () => setMode("own_audio", $("#modeOwn").value);
+$("#srcCopy").onchange = () => setMode("copies_source", $("#srcCopy").value);
+$("#srcOwn").onchange = () => setMode("own_source", $("#srcOwn").value);
+// The source voice: the project's source_voice (own lines set to convert from a voice).
+function showSourceVoice(shown) {
+  $("#sourceBar").style.display = shown ? "" : "none";
+  const input = $("#sourceVoice"), saved = (SETTINGS && SETTINGS.source_voice) || "";
+  if (document.activeElement !== input && !input.dataset.edited) input.value = saved;
+  const changed = input.value.trim() !== saved;
+  $("#sourceSave").disabled = !PROJECT || !changed;
+  $("#sourcePlay").disabled = !saved;
+  $("#sourceNote").className = "muted" + (changed ? " changed" : "");
+  $("#sourceNote").textContent = changed ? "not saved yet" : !saved ? "choose a voice clip: it says the own lines before they are converted"
+    : "says the own lines; its acting and timing carry over into the target voice";
+}
+$("#sourceVoice").addEventListener("input", () => { $("#sourceVoice").dataset.edited = "1"; showSourceVoice(true); });
+$("#sourceSave").onclick = async () => {
+  delete $("#sourceVoice").dataset.edited;
+  await setMode("source_voice", $("#sourceVoice").value.trim());
+};
+$("#sourceBrowse").onclick = async () => {
+  const input = $("#sourceVoice");
+  const picked = await pick("file", input.value ? absolute(input.value) : projectDir(), "Choose the source voice clip",
+                            "One speaker, about 4-15 s of plain speech (WAV or FLAC best). It says the own lines; then they are converted into the target voice.");
+  if (picked) { input.value = relative(picked); input.dataset.edited = "1"; showSourceVoice(true); }
+};
+$("#sourcePlay").onclick = e => SETTINGS && SETTINGS.source_voice ? play("-", "clip", e.target, SETTINGS.source_voice) : toast("choose a source voice first");
 $("#modeRec").onchange = () => setMode("recordings", $("#modeRec").value);
 
 // Lines made in another voice, or not made yet in a way that generates: one run makes them.
@@ -1545,7 +1625,7 @@ function showRemake(busy, cosy) {
   const voice = LINES_INFO.target_voice || "the target voice";
   if (!other.length && !missing.length) { bar.style.display = "none"; return; }
   const said = [other.length ? `${other.length} lines were made in another voice (${[...new Set(other.map(r => r.made_in))].join(", ")})` : "",
-                missing.length ? `${missing.length} lines need converting (not made yet, or their chosen sample changed)` : ""].filter(Boolean);
+                missing.length ? `${missing.length} lines need making (not made yet, or what they are made from changed)` : ""].filter(Boolean);
   bar.style.display = "";
   bar.innerHTML = `<span>${esc(said.join(" · "))}</span><span class="spacer"></span>` +
     (other.length ? '<button class="btn small" data-rb="show">Show them</button>' : "") +
@@ -1561,6 +1641,12 @@ function remakeOtherVoice() {
   showTab("steps");
   run(["generate"], {remake_other_voice: true});
 }
+$("#targetKind").onchange = async () => {
+  const value = $("#targetKind").value;
+  await setMode("target_voice", value);  // the server logs UI_PROJECT_SAVE
+  toast(value === "stock" ? "Target voice: the stock voice. Nothing is converted, and no_copies is on (the game's lines would be unchanged): run Plan the lines again to drop the copies"
+                          : "Target voice: the voice clip (no_copies stays as it is: untick it on the Project page to copy the game's lines again)", 7000);
+};
 $("#targetVoice").addEventListener("input", () => { $("#targetVoice").dataset.edited = "1"; showTargetVoice(); });
 $("#targetSave").onclick = () => setTargetVoice($("#targetVoice").value.trim());
 $("#targetBrowse").onclick = async () => {
